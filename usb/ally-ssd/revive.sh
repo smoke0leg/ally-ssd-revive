@@ -103,7 +103,7 @@ alive() {
     local s; s=$(cat "$SYSB/size" 2>/dev/null)
     [ -n "$s" ] && [ "$s" -gt 0 ]
 }
-waitdev() { local i; for i in $(seq 1 "$1"); do resolve_target && alive && [ -c "$CTRL" ] && [ -b "$NS" ] && return 0; sleep 1; done; return 1; }
+waitdev() { local _; for _ in $(seq 1 "$1"); do resolve_target && alive && [ -c "$CTRL" ] && [ -b "$NS" ] && return 0; sleep 1; done; return 1; }
 abort() { step "ABORT: $*"; say "ABORTED: $*  -- take a photo of this screen. Powering off in 120 s."; S; pause 120; poweroff_now; }
 safety() { # model must match; the target must not hold the boot/log media or anything mounted
     local m src
