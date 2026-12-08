@@ -64,7 +64,7 @@
   <path d="M760 300 H900 L925 300 L945 250 L968 345 L990 270 L1008 300 H1230" fill="none" stroke="url(#pulse)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"/>
 
   <!-- open padlock -->
-  <g transform="translate(1110 52)" filter="url(#glow)">
+  <g transform="translate(1110 38)" filter="url(#glow)">
     <path d="M14 34 V22 a18 18 0 0 1 36 0 V12" fill="none" stroke="#4ade80" stroke-width="6" stroke-linecap="round" transform="translate(0 0)"/>
     <rect x="0" y="34" width="46" height="38" rx="7" fill="#4ade80"/>
     <circle cx="23" cy="50" r="5" fill="#0a0f1f"/>
