@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Donations: Sponsor button (`.github/FUNDING.yml`) with a PayPal link, a badge and a "Support the project" section in both READMEs.
+
 ## v1.0.0 - 2026-12-08
 
 First public release, based on the scripts that revived a real ROG Xbox Ally X SSD (see [case study](docs/case-study.md)).

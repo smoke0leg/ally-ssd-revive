@@ -7,6 +7,7 @@
   <a href="https://github.com/smoke0leg/ally-ssd-revive/releases/latest"><img src="docs/assets/badge-download.svg" alt="latest image"></a>
   <img src="docs/assets/badge-tested.svg" alt="tested on ROG Xbox Ally X">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat" alt="MIT license"></a>
+  <a href="https://paypal.me/olegiudin"><img src="docs/assets/badge-paypal.svg" alt="Donate via PayPal"></a>
 </p>
 
 <p align="center">
@@ -250,6 +251,10 @@ test/e2e.sh              QEMU end-to-end test with a decoy NVMe
 ## Contributing
 
 Results from other devices are the most valuable contribution. Open a [result report](https://github.com/smoke0leg/ally-ssd-revive/issues/new?template=result.yml) and attach `00_SUMMARY.txt`, with the serial removed if you prefer. Code changes: see [CONTRIBUTING.md](CONTRIBUTING.md). Every PR is linted with ShellCheck and goes through the QEMU end-to-end test.
+
+## Support the project
+
+ally-ssd-revive is free and will stay free. If it brought your handheld back and saved you the price of a new SSD, you can say thanks through [PayPal](https://paypal.me/olegiudin). A result report from your device helps just as much.
 
 ## Credits and license
 

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="112" height="20" role="img" aria-label="donate: PayPal">
+  <linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient>
+  <clipPath id="r"><rect width="112" height="20" rx="3" fill="#fff"/></clipPath>
+  <g clip-path="url(#r)">
+    <rect width="64" height="20" fill="#555"/>
+    <rect x="64" width="48" height="20" fill="#0070ba"/>
+    <rect width="112" height="20" fill="url(#s)"/>
+  </g>
+  <path d="M12 15.2 7.4 10.7a2.7 2.7 0 0 1 4.6-3.3 2.7 2.7 0 0 1 4.6 3.3Z" fill="#ff8ac8"/>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">
+    <text x="40" y="15" fill="#010101" fill-opacity=".3">donate</text>
+    <text x="40" y="14">donate</text>
+    <text x="88" y="15" fill="#010101" fill-opacity=".3">PayPal</text>
+    <text x="88" y="14">PayPal</text>
+  </g>
+</svg>

@@ -7,6 +7,7 @@
   <a href="https://github.com/smoke0leg/ally-ssd-revive/releases/latest"><img src="docs/assets/badge-download.svg" alt="последний образ"></a>
   <img src="docs/assets/badge-tested.svg" alt="проверено на ROG Xbox Ally X">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat" alt="MIT"></a>
+  <a href="https://paypal.me/olegiudin"><img src="docs/assets/badge-paypal.svg" alt="Поддержать через PayPal"></a>
 </p>
 
 <p align="center">
@@ -209,6 +210,10 @@ ddrescue -n /dev/nvme0n1 /mnt/external/ssd.img ssd.map
 ## Сборка
 
 Образ собирается в GitHub Actions из **официального ISO SystemRescue 13.03**, закреплённого по SHA-256, без root и без loop-монтирования. Каждый релиз проходит end-to-end тест в QEMU. Команды — в [английском README](README.md#build-it-yourself).
+
+## Поддержать проект
+
+ally-ssd-revive бесплатный и таким останется. Если он вернул к жизни вашу консоль и сэкономил вам цену нового SSD, сказать спасибо можно через [PayPal](https://paypal.me/olegiudin). Отчёт о результате с вашего устройства помогает не меньше.
 
 ## Лицензия
 
