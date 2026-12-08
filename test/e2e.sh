@@ -44,7 +44,7 @@ DECOY_SUM=$(sha256sum < "$T/decoy.img")
 
 OVMF_CODE=$(ls /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd 2>/dev/null | head -n 1)
 OVMF_VARS=$(ls /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd 2>/dev/null | head -n 1)
-if [ -w /dev/kvm ]; then ACCEL=(-machine q35,accel=kvm -cpu host); else ACCEL=(-machine q35,accel=tcg -cpu max); echo "WARNING: no KVM, using TCG (slow)"; fi
+if [ -w /dev/kvm ]; then ACCEL=(-machine "q35,accel=kvm" -cpu host); else ACCEL=(-machine "q35,accel=tcg" -cpu max); echo "WARNING: no KVM, using TCG (slow)"; fi
 
 fail() {
     echo "FAIL: $*"

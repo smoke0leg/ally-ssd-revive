@@ -168,10 +168,10 @@ tweak() { # disable link/device power saving, long I/O timeout; log resulting st
     S
 }
 reload_nvme() { # reload_nvme <tag> [modprobe options] -> 0 ok
-    local tag=$1 i ok=1; shift
+    local tag=$1 ok=1; shift
     if ! grep -q '^nvme ' /proc/modules; then step "nvme driver is built into the kernel - cannot reload ($tag)"; return 2; fi
     step "reloading nvme driver ($tag), options: ${*:-default}"
-    for i in 1 2 3; do run "20_reload_$tag" modprobe -r nvme && { ok=0; break; }; sleep 5; done
+    for _ in 1 2 3; do run "20_reload_$tag" modprobe -r nvme && { ok=0; break; }; sleep 5; done
     if [ $ok -ne 0 ]; then step "modprobe -r nvme failed"; return 3; fi
     sleep 3
     runtime_nvme_params
@@ -415,11 +415,11 @@ if alive && [ -n "$CW1" ] && [ $(( CW1 & 8 )) -ne 0 ]; then
 fi
 if ! alive; then
     VERDICT="CONTROLLER LOST before write tests (sanitize/format). Replace the SSD."
-    finish done
+    finish "done"
 fi
 if [ -n "$CW1" ] && [ $(( CW1 & 8 )) -ne 0 ]; then
     VERDICT="STILL READ-ONLY after sanitize + format (cw=${CW1:-?}). Replace the SSD."
-    finish done
+    finish "done"
 fi
 
 dd if=/dev/urandom of="$PATF" bs=1M count=1024 status=none
@@ -429,7 +429,7 @@ reload_nvme hmboff max_host_mem_size_mb=0 && [ "$(cat /sys/module/nvme/parameter
 if ! alive; then run 20_reload_fix modprobe nvme; waitdev 90; fi
 if ! alive; then
     VERDICT="SSD LOST after nvme driver reload (before any write). See logs."
-    finish done
+    finish "done"
 fi
 safety
 HMB1="$HMBMODE (max_host_mem_size_mb=$(cat /sys/module/nvme/parameters/max_host_mem_size_mb 2>/dev/null), feature=$(hmb_state))"
@@ -472,4 +472,4 @@ else
     VERDICT="WORKS ONLY WITHOUT HMB: full write+verify OK with HMB off; HMB on: $L2. Replace the SSD (Windows workaround: StorPort HMBAllocationPolicy=0)."
 fi
 VERDICT="$VERDICT$RO"
-finish done
+finish "done"

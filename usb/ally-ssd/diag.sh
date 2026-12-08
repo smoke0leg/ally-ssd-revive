@@ -12,7 +12,7 @@ READ_DEADLINE=2700        # seconds per namespace for the full-surface read (45 
 say "SSD DIAGNOSTICS (read-only) - do not turn off, it powers off by itself."
 
 # ---------- 1. protect NVMe: set every NVMe block device read-only ----------
-for i in $(seq 1 30); do ls /dev/nvme* >/dev/null 2>&1 && break; sleep 1; done
+for _ in $(seq 1 30); do ls /dev/nvme* >/dev/null 2>&1 && break; sleep 1; done
 for b in /dev/nvme*n*; do [ -b "$b" ] && blockdev --setro "$b"; done
 
 # ---------- 2. log destination (USB only, never NVMe) ----------

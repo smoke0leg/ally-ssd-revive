@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2034  # TOOLKIT_VERSION etc. are used by the scripts that source this file
 # ally-ssd-revive :: shared helpers, sourced by autorun, diag.sh and revive.sh.
 # Runs inside SystemRescue (Arch Linux based live system) as root.
 
@@ -27,9 +28,9 @@ say() {
 # Mount the log partition (label ALLYLOGS). Falls back to the boot partition itself
 # (e.g. a stick written with Rufus from the official ISO). Never uses an NVMe device.
 mount_logs() {
-    local dev="/dev/disk/by-label/$LOG_LABEL" i
+    local dev="/dev/disk/by-label/$LOG_LABEL" _
     BASE=""
-    for i in $(seq 1 30); do [ -e "$dev" ] && break; sleep 1; done
+    for _ in $(seq 1 30); do [ -e "$dev" ] && break; sleep 1; done
     mkdir -p "$LOGMNT"
     if [ -e "$dev" ] && ! readlink -f "$dev" | grep -q '^/dev/nvme'; then
         mountpoint -q "$LOGMNT" || mount -o rw "$dev" "$LOGMNT"
