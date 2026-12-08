@@ -4,10 +4,10 @@
 
 <p align="center">
   <a href="https://github.com/smoke0leg/ally-ssd-revive/actions/workflows/build.yml"><img src="https://github.com/smoke0leg/ally-ssd-revive/actions/workflows/build.yml/badge.svg" alt="build + e2e test"></a>
-  <a href="https://github.com/smoke0leg/ally-ssd-revive/releases/latest"><img src="https://img.shields.io/github/v/release/smoke0leg/ally-ssd-revive?label=image&color=22d3ee" alt="latest image"></a>
-  <a href="https://github.com/smoke0leg/ally-ssd-revive/releases"><img src="https://img.shields.io/github/downloads/smoke0leg/ally-ssd-revive/total?color=4ade80" alt="downloads"></a>
-  <img src="https://img.shields.io/badge/tested%20on-ROG%20Xbox%20Ally%20X-a78bfa" alt="tested on ROG Xbox Ally X">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+  <a href="https://github.com/smoke0leg/ally-ssd-revive/releases/latest"><img src="https://img.shields.io/github/v/release/smoke0leg/ally-ssd-revive?style=flat&label=image&color=22d3ee" alt="latest image"></a>
+  <a href="https://github.com/smoke0leg/ally-ssd-revive/releases"><img src="https://img.shields.io/github/downloads/smoke0leg/ally-ssd-revive/total?style=flat&color=4ade80" alt="downloads"></a>
+  <img src="https://img.shields.io/badge/tested_on-ROG_Xbox_Ally_X-a78bfa?style=flat" alt="tested on ROG Xbox Ally X">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat" alt="MIT license"></a>
 </p>
 
 <p align="center">
