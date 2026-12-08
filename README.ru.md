@@ -4,8 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/smoke0leg/ally-ssd-revive/actions/workflows/build.yml"><img src="https://github.com/smoke0leg/ally-ssd-revive/actions/workflows/build.yml/badge.svg" alt="сборка + e2e тест"></a>
-  <a href="https://github.com/smoke0leg/ally-ssd-revive/releases/latest"><img src="https://img.shields.io/github/v/release/smoke0leg/ally-ssd-revive?style=flat&label=image&color=22d3ee" alt="последний образ"></a>
-  <a href="https://github.com/smoke0leg/ally-ssd-revive/releases"><img src="https://img.shields.io/github/downloads/smoke0leg/ally-ssd-revive/total?style=flat&color=4ade80" alt="скачивания"></a>
+  <a href="https://github.com/smoke0leg/ally-ssd-revive/releases/latest"><img src="docs/assets/badge-download.svg" alt="последний образ"></a>
   <img src="docs/assets/badge-tested.svg" alt="проверено на ROG Xbox Ally X">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat" alt="MIT"></a>
 </p>
