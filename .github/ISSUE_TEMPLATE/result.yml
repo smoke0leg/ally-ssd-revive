@@ -1,0 +1,54 @@
+name: "Result report (worked / did not work)"
+description: Tell us what ally-ssd-revive did on your device - every report improves the compatibility table.
+title: "[result] <device> / <SSD model> / <VERDICT>"
+labels: ["result-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting back! Please **remove the SSD serial number** (`sn=...`) from anything you paste if you want to keep it private.
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      placeholder: "ROG Xbox Ally X (RC73XA), BIOS 317"
+    validations:
+      required: true
+  - type: input
+    id: ssd
+    attributes:
+      label: SSD model and firmware
+      placeholder: "SAMSUNG MZVMA1T0HCLD-00BTW, MXE7001Q"
+    validations:
+      required: true
+  - type: dropdown
+    id: verdict
+    attributes:
+      label: VERDICT line from revive_N/00_SUMMARY.txt
+      options:
+        - "ALIVE"
+        - "WORKS ONLY WITHOUT HMB"
+        - "UNRELIABLE"
+        - "DEAD"
+        - "STILL READ-ONLY"
+        - "NOT DETECTED"
+        - "only ran diagnostics"
+        - "something else (describe below)"
+    validations:
+      required: true
+  - type: textarea
+    id: smart
+    attributes:
+      label: SMART before (from diag_N/00_SUMMARY.txt)
+      description: critical_warning, available_spare, percentage_used, media_errors, power_cycles, unsafe_shutdowns
+      render: text
+  - type: textarea
+    id: summary
+    attributes:
+      label: revive_N/00_SUMMARY.txt (serial removed)
+      render: text
+  - type: textarea
+    id: after
+    attributes:
+      label: After the revive
+      description: Did Windows install and run fine? For how long so far?

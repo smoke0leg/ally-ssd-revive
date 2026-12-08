@@ -1,0 +1,28 @@
+name: "Bug / problem with the stick"
+description: The stick does not boot, hangs, refuses to run, or writes no logs.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you saw on screen (a photo helps - hide serial numbers).
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Image version
+      placeholder: "v1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and SSD model
+      placeholder: "ROG Xbox Ally X, SAMSUNG MZVMA1T0HCLD-00BTW"
+  - type: textarea
+    id: logs
+    attributes:
+      label: 00_progress.txt / 00_SUMMARY.txt (serial removed)
+      render: text

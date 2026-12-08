@@ -1,0 +1,207 @@
+#!/bin/bash
+# ally-ssd-revive :: diag.sh - READ-ONLY NVMe diagnostics.
+# Every NVMe block device is switched to read-only before anything else happens.
+# Collects identify / SMART / error log / self-test / partition layout / ESP listing and a
+# full-surface read test, writes everything to <ALLYLOGS>/diag_N/, then powers off.
+
+# shellcheck source=common.sh
+. "$(dirname "$0")/common.sh"
+CMD_TIMEOUT=180
+READ_DEADLINE=2700        # seconds per namespace for the full-surface read (45 min)
+
+say "SSD DIAGNOSTICS (read-only) - do not turn off, it powers off by itself."
+
+# ---------- 1. protect NVMe: set every NVMe block device read-only ----------
+for i in $(seq 1 30); do ls /dev/nvme* >/dev/null 2>&1 && break; sleep 1; done
+for b in /dev/nvme*n*; do [ -b "$b" ] && blockdev --setro "$b"; done
+
+# ---------- 2. log destination (USB only, never NVMe) ----------
+if ! mount_logs; then
+    say "ERROR: cannot mount the USB log partition ($LOG_LABEL). Take a photo of this screen."
+    pause 120
+    poweroff_now
+fi
+n=1; while [ -e "$BASE/diag_$n" ]; do n=$((n+1)); done
+OUT="$BASE/diag_$n"
+mkdir -p "$OUT"
+PROG="$OUT/00_progress.txt"
+
+step()  { echo "$(date '+%F %T') $*" | tee -a "$PROG"; sync; }
+run()   { # run <logname> <command...> -> command exit code
+    local f="$OUT/$1.txt" rc; shift
+    { echo "### $(date '+%F %T') :: $*"; timeout -k 10 "$CMD_TIMEOUT" "$@"; rc=$?; echo "### exit=$rc"; echo; } >>"$f" 2>&1
+    sync; return $rc
+}
+runsh() { # runsh <logname> "<shell pipeline>"
+    local f="$OUT/$1.txt" rc; shift
+    { echo "### $(date '+%F %T') :: $*"; timeout -k 10 "$CMD_TIMEOUT" bash -c "$*"; rc=$?; echo "### exit=$rc"; echo; } >>"$f" 2>&1
+    sync; return $rc
+}
+
+step "ally-ssd-revive $TOOLKIT_VERSION diag; log dir $OUT"
+for b in /dev/nvme*n*; do [ -b "$b" ] && echo "$b ro=$(blockdev --getro "$b")"; done >>"$PROG"; sync
+
+# ---------- 3. system context ----------
+step "system info"
+run 01_system  cat /proc/cmdline
+run 01_system  uname -a
+run 01_system  cat /etc/os-release
+run 01_system  dmidecode -t bios -t system -t baseboard
+run 01_system  efibootmgr -v
+run 02_pci     lspci -nn
+runsh 02_pci   'for d in $(lspci -D | grep -i "non-volatile" | cut -d" " -f1); do lspci -vvv -s "$d"; done'
+run 03_blk     lsblk -o NAME,SIZE,TYPE,RO,MODEL,SERIAL,FSTYPE,LABEL,PARTTYPE,PARTLABEL
+run 03_blk     blkid
+runsh 03_blk   'grep -H . /sys/module/nvme_core/parameters/* /sys/module/nvme/parameters/* 2>/dev/null'
+
+CTRLS=$(nvme_ctrls)
+NSS=$(nvme_nss)
+
+# ---------- 4. NVMe identify + health (most important, done first) ----------
+step "nvme identify + smart (controllers: ${CTRLS:-NONE})"
+run 04_nvme_list nvme list
+run 04_nvme_list nvme list-subsys
+for c in $CTRLS; do
+    s=$(basename "$c")
+    run "05_${s}_id-ctrl"     nvme id-ctrl "$c" -H
+    run "06_${s}_smart-log"   nvme smart-log "$c"
+    run "06_${s}_smart-log"   nvme smart-log "$c" -o json
+    run "07_${s}_error-log"   nvme error-log "$c" -e 64
+    run "08_${s}_smartctl"    smartctl -x "$c"
+    run "09_${s}_fw-selftest" nvme fw-log "$c"
+    run "09_${s}_fw-selftest" nvme self-test-log "$c"
+    run "10_${s}_features"    nvme get-feature "$c" -f 0x02 -H
+    run "10_${s}_features"    nvme get-feature "$c" -f 0x0c -H
+    run "10_${s}_features"    nvme get-feature "$c" -f 0x0d -H
+    run "10_${s}_features"    nvme sanitize-log "$c"
+done
+for ns in $NSS; do
+    run "11_$(basename "$ns")_id-ns" nvme id-ns "$ns" -H
+done
+runsh 12_dmesg_boot 'dmesg -T'
+
+# ---------- 5. partition layout (read-only) ----------
+step "partition layout"
+for ns in $NSS; do
+    s=$(basename "$ns")
+    run "13_${s}_layout" fdisk -l "$ns"
+    run "13_${s}_layout" sgdisk -p "$ns"
+    run "13_${s}_layout" sgdisk -v "$ns"
+    run "13_${s}_layout" wipefs --no-act "$ns"
+    runsh "13_${s}_layout" "dd if=$ns bs=512 count=34 status=none | od -A x -t x1z | head -120"
+done
+run 13_lsblk_f lsblk -f
+
+# ---------- 6. EFI system partition contents (mounted read-only) ----------
+step "ESP check"
+mkdir -p /mnt/esp
+for p in $(lsblk -rnpo NAME,PARTTYPE | awk 'tolower($2)=="c12a7328-f81f-11d2-ba4b-00a0c93ec93b"{print $1}' | grep '^/dev/nvme'); do
+    if mount -o ro "$p" /mnt/esp 2>>"$OUT/14_esp.txt"; then
+        runsh 14_esp "echo ESP=$p; find /mnt/esp -maxdepth 4 | head -300"
+        runsh 14_esp "ls -la /mnt/esp/EFI/Microsoft/Boot/ 2>&1 | head -60"
+        umount /mnt/esp
+    fi
+done
+
+# ---------- 7. controller short self-test (only waits if one actually started) ----------
+step "short self-test"
+ST=0
+for c in $CTRLS; do
+    run "15_$(basename "$c")_selftest" nvme device-self-test "$c" -n 0xffffffff -s 1 && ST=1
+done
+if [ "$ST" = 1 ]; then
+    sleep 150
+    for c in $CTRLS; do run "15_$(basename "$c")_selftest" nvme self-test-log "$c"; done
+    sleep 60
+    for c in $CTRLS; do run "15_$(basename "$c")_selftest" nvme self-test-log "$c"; done
+else
+    step "self-test not supported / not started"
+fi
+
+# ---------- 8. full-surface READ test (no writes) ----------
+for ns in $NSS; do
+    s=$(basename "$ns")
+    step "full read test $ns (deadline ${READ_DEADLINE}s)"
+    say "Reading the whole SSD $ns (read-only). This can take 10-45 minutes."
+    if command -v ddrescue >/dev/null; then
+        ddrescue -f -n -N "$ns" /dev/null "$OUT/17_${s}_read.map" >"$OUT/17_${s}_read.txt" 2>&1 &
+    else
+        dd if="$ns" of=/dev/null bs=4M conv=noerror status=progress >"$OUT/17_${s}_read.txt" 2>&1 &
+    fi
+    pid=$!
+    t0=$(date +%s)
+    while kill -0 "$pid" 2>/dev/null; do
+        sleep 5; sync
+        if [ $(( $(date +%s) - t0 )) -gt "$READ_DEADLINE" ]; then
+            step "READ DEADLINE HIT on $ns - stopping read"
+            kill "$pid" 2>/dev/null; sleep 5; kill -9 "$pid" 2>/dev/null
+            break
+        fi
+    done
+    wait "$pid" 2>/dev/null; rc=$?
+    step "read $ns finished rc=$rc after $(( $(date +%s) - t0 ))s"
+done
+
+# ---------- 9. post-test health ----------
+step "post-test smart + logs"
+for c in $CTRLS; do
+    s=$(basename "$c")
+    run "18_${s}_smart-final" nvme smart-log "$c"
+    run "18_${s}_smart-final" nvme error-log "$c" -e 64
+    run "18_${s}_smart-final" smartctl -x "$c"
+done
+runsh 19_dmesg_final 'dmesg -T'
+runsh 19_dmesg_final_filtered "dmesg -T | grep -Ei 'nvme|I/O error|blk_update|medium|timeout|reset|aer|pcie|critical'"
+
+# ---------- 10. summary ----------
+step "summary"
+TABLE=""; HINT=""
+for c in $CTRLS; do
+    sn=$(idf "$c" sn); mn=$(idf "$c" mn); fr=$(idf "$c" fr); cw=$(cw_of "$c")
+    TABLE="$TABLE$(printf '%-8s %-34s sn=%-22s fw=%-10s critical_warning=%s (%s)' "$(basename "$c")" "$mn" "$sn" "$fr" "${cw:-?}" "$(cw_text "$cw")")
+"
+    if [ -n "$cw" ] && [ $(( cw & 8 )) -ne 0 ]; then
+        HINT="$HINT
+* $mn (sn $sn) is in READ-ONLY mode. Its data is still readable: BACK IT UP FIRST if you need it.
+  To try the revive (ERASES ALL DATA on this SSD), edit ally-ssd.conf on the $LOG_LABEL partition:
+      MODE=revive
+      TARGET_SN=$sn
+  (and MODEL_MATCH must match the model; default MZVMA = Samsung BM9H1). Then boot the stick twice.
+"
+    fi
+done
+[ -z "$HINT" ] && HINT="
+No NVMe drive reports read-only mode (critical_warning bit 3). The revive is meant for that case only."
+{
+    echo "SSD DIAG SUMMARY - ally-ssd-revive $TOOLKIT_VERSION  (RTC: $(date '+%F %T'))"
+    echo
+    printf '%s' "${TABLE:-no NVMe controllers found
+}"
+    echo "$HINT"
+    echo
+    nvme list 2>&1; echo
+    for c in $CTRLS; do
+        s=$(basename "$c")
+        echo "== $c smart-log (start / final)"
+        grep -Ei 'critical_warning|available_spare|percentage_used|media_errors|num_err_log_entries|unsafe_shutdowns|power_on_hours|power_cycles|data_units_written|^temperature' "$OUT/06_${s}_smart-log.txt"
+        echo "--"
+        grep -Ei 'critical_warning|available_spare|percentage_used|media_errors|num_err_log_entries|unsafe_shutdowns|power_on_hours|power_cycles|data_units_written|^temperature' "$OUT/18_${s}_smart-final.txt"
+        echo "== $c smartctl verdict"
+        grep -Ei 'overall-health|Critical Warning' "$OUT/18_${s}_smart-final.txt"
+    done
+    for ns in $NSS; do
+        echo "== $ns read test (last lines)"
+        tr '\r' '\n' <"$OUT/17_$(basename "$ns")_read.txt" | grep -v '^\s*$' | tail -n 12
+    done
+    echo "== dmesg error-ish lines: $(dmesg | grep -ciE 'I/O error|blk_update|medium error|timeout|reset controller|aer')"
+    echo; cat "$PROG"
+} >"$OUT/00_SUMMARY.txt" 2>&1
+sync
+
+step "DONE - powering off"
+say "DIAGNOSTICS DONE. Full logs: $LOG_LABEL/diag_$n/00_SUMMARY.txt"
+printf '%s' "$TABLE"
+echo "$HINT"
+echo "Powering off in 60 s."
+pause 60
+poweroff_now

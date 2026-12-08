@@ -1,0 +1,7 @@
+cache/
+work/
+dist/
+e2e/
+*.img
+*.img.xz
+*.iso

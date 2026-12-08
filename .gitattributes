@@ -1,0 +1,5 @@
+# Scripts run on Linux from a FAT32 stick: always LF, also on Windows checkouts.
+* text=auto eol=lf
+*.svg text eol=lf
+*.img binary
+*.xz binary

@@ -1,0 +1,38 @@
+#!/bin/bash
+# ally-ssd-revive :: SystemRescue autorun entry point.
+# Picks the mode from the kernel command line (allyssd.mode=diag|off, set by the boot menu)
+# or from ally-ssd.conf on the ALLYLOGS partition. Default: read-only diagnostics.
+# "revive" (destructive) can only be armed in ally-ssd.conf together with the SSD serial number.
+
+TK=/run/archiso/bootmnt/ally-ssd
+# shellcheck source=../ally-ssd/common.sh
+if ! . "$TK/common.sh"; then
+    echo "ally-ssd-revive: toolkit files not found in $TK - nothing was done."
+    exit 1
+fi
+
+say "Ally SSD Revive $TOOLKIT_VERSION"
+
+if ! mount_logs; then
+    say "ERROR: no writable USB partition for logs (label $LOG_LABEL). Nothing was done."
+    pause 120
+    poweroff_now
+fi
+
+MODE=$(cmdline_get allyssd.mode | tr 'A-Z' 'a-z')
+SRC="boot menu"
+case "$MODE" in
+    diag|off) ;;
+    "") MODE=$(cfg_get MODE | tr 'A-Z' 'a-z'); SRC="$CFG" ;;
+    *) MODE=diag ;;
+esac
+[ -z "$MODE" ] && { MODE=diag; SRC="default"; }
+echo "mode: $MODE (from $SRC)"
+
+case "$MODE" in
+    diag)   exec bash "$TK/diag.sh" ;;
+    revive) exec bash "$TK/revive.sh" ;;
+    off)    say "Toolkit disabled (MODE=off). This is a plain SystemRescue shell."; exit 0 ;;
+    *)      say "Unknown MODE='$MODE' in $SRC - running read-only diagnostics instead."
+            exec bash "$TK/diag.sh" ;;
+esac
