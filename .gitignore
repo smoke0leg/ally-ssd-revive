@@ -5,3 +5,5 @@ e2e/
 *.img
 *.img.xz
 *.iso
+__pycache__/
+*.pyc
