@@ -1,11 +1,15 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # TOOLKIT_VERSION etc. are used by the scripts that source this file
 # ally-ssd-revive :: shared helpers, sourced by autorun, diag.sh and revive.sh.
-# Runs inside SystemRescue (Arch Linux based live system) as root.
+# Runs as root inside the image's Debian 13 live system (or SystemRescue, for a hand-made stick).
 
 export LC_ALL=C
 TOOLKIT_VERSION="@VERSION@"
-BOOTMNT=/run/archiso/bootmnt          # where SystemRescue mounts the USB boot partition
+if [ -d /run/live/medium ]; then
+    BOOTMNT=/run/live/medium          # Debian live-boot: the USB boot partition
+else
+    BOOTMNT=/run/archiso/bootmnt      # SystemRescue
+fi
 TKDIR="$BOOTMNT/ally-ssd"             # this toolkit on the USB stick
 LOG_LABEL=ALLYLOGS                    # FAT32 partition for logs + ally-ssd.conf
 LOGMNT=/mnt/allylogs
@@ -34,7 +38,8 @@ ui_init() {
     # fbcon takes over a VT only once a visible character is printed on it (deferred take-over;
     # blanks and newlines don't count). Until then the VT is a dummy console and setfont fails.
     printf 'ally-ssd-revive\n' >/dev/tty1 2>/dev/null; sleep 1
-    for f in ter-v32b ter-v32n latarcyrheb-sun32 solar24x32 sun12x22; do
+    # Debian (console-setup-linux) names first, then SystemRescue (kbd) names
+    for f in Uni2-TerminusBold32x16 Lat15-TerminusBold32x16 ter-v32b ter-v32n latarcyrheb-sun32 solar24x32 sun12x22; do
         err=$(setfont -C /dev/tty1 "$f" 2>&1) && { UI_FONT=$f; break; }
         err=$(setfont "$f" 2>&1) && { UI_FONT=$f; break; }
     done
@@ -161,6 +166,15 @@ smart_key() {
 blk_sectors() { awk -v f="$2" '{print $f}' "/sys/block/${1##*/}/stat" 2>/dev/null; }
 
 # Disable NVMe link/device power saving for controllers probed from now on.
+# Secure Boot state from the UEFI variable (attributes: 4 bytes, then the value) and kernel lockdown
+sb_state() {
+    local f=/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c v
+    [ -r "$f" ] || { echo "unknown (no EFI variable)"; return 0; }
+    v=$(od -An -t u1 -j 4 -N 1 "$f" 2>/dev/null | tr -d ' ')
+    case $v in 1) echo enabled ;; 0) echo disabled ;; *) echo "unknown ($v)" ;; esac
+}
+lockdown_state() { sed -n 's/.*\[\(.*\)\].*/\1/p' /sys/kernel/security/lockdown 2>/dev/null; }
+
 runtime_nvme_params() {
     echo 0   > /sys/module/nvme_core/parameters/default_ps_max_latency_us 2>/dev/null
     echo 255 > /sys/module/nvme_core/parameters/io_timeout 2>/dev/null

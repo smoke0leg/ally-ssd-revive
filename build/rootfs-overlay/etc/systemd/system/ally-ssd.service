@@ -1,0 +1,22 @@
+# ally-ssd-revive: start the toolkit from the USB stick once the system is up.
+# Output goes to the console (the screen; the serial port in CI tests). getty on tty1 is ordered
+# after this unit, so a login prompt only appears if the toolkit exits (MODE=off).
+[Unit]
+Description=ally-ssd-revive toolkit (diagnostics / revive)
+After=systemd-udev-trigger.service local-fs.target
+Wants=systemd-udev-trigger.service
+Before=getty@tty1.service serial-getty@ttyS0.service
+ConditionPathExists=/run/live/medium/autorun/autorun
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /run/live/medium/autorun/autorun
+StandardInput=null
+StandardOutput=tty
+StandardError=inherit
+TTYPath=/dev/console
+Environment=TERM=linux
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=multi-user.target

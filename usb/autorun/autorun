@@ -1,10 +1,10 @@
 #!/bin/bash
-# ally-ssd-revive :: SystemRescue autorun entry point.
+# ally-ssd-revive :: entry point, started at boot (Debian live: ally-ssd.service; SystemRescue: autorun).
 # Picks the mode from the kernel command line (allyssd.mode=diag|off, set by the boot menu)
 # or from ally-ssd.conf on the ALLYLOGS partition. Default: read-only diagnostics.
 # "revive" (destructive) can only be armed in ally-ssd.conf together with the SSD serial number.
 
-TK=/run/archiso/bootmnt/ally-ssd
+for TK in /run/live/medium/ally-ssd /run/archiso/bootmnt/ally-ssd; do [ -f "$TK/common.sh" ] && break; done
 # shellcheck source=../ally-ssd/common.sh
 if ! . "$TK/common.sh"; then
     echo "ally-ssd-revive: toolkit files not found in $TK - nothing was done."
@@ -28,12 +28,12 @@ case "$MODE" in
     *) MODE=diag ;;
 esac
 [ -z "$MODE" ] && { MODE=diag; SRC="default"; }
-echo "mode: $MODE (from $SRC)"
+echo "mode: $MODE (from $SRC); secure boot: $(sb_state); kernel lockdown: $(lockdown_state)"
 
 case "$MODE" in
     diag)   exec bash "$TK/diag.sh" ;;
     revive) exec bash "$TK/revive.sh" ;;
-    off)    say "Toolkit disabled (MODE=off). This is a plain SystemRescue shell."; exit 0 ;;
+    off)    say "Toolkit disabled (MODE=off). A root shell follows on this screen."; exit 0 ;;
     inputtest)                                  # button test: logs every input event, writes nothing to any SSD
             n=1; while [ -e "$BASE/inputtest_$n.txt" ]; do n=$((n+1)); done
             idle=30; [ "$FAST" = 1 ] && idle=8

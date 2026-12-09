@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # End-to-end test of the built USB image in QEMU (UEFI/OVMF, KVM when available).
 #
-# The image boots as a USB stick next to two emulated NVMe drives:
+# The image boots as a removable USB stick next to two emulated NVMe drives, with Secure Boot ON
+# (OVMF with Microsoft keys enrolled, SMM) except in scenario K, which covers Secure Boot OFF:
 #   nvme "DECOY0001"  enumerated FIRST, filled with random data - must never change
 #   nvme "TESTSN01"   3 GiB target filled with random data, model "QEMU NVMe Ctrl"
 # and, in some boots, a USB backup drive labelled ALLYBACKUP (exFAT).
 #
 # Scenarios (each is a full boot that must power off by itself). Keys for the on-screen menu are
 # pressed through QMP (test/qmp_keys.py) and reach the guest as keyboards, read by menu.py via evdev.
-#   K  MODE=inputtest, keys pressed                   -> every key in inputtest_1.txt, nothing written
-#   A  MODE=diag, target reports READ-ONLY, 4 GiB ALLYBACKUP connected
+#   K  MODE=inputtest, Secure Boot OFF, keys pressed  -> every key in inputtest_1.txt, nothing written
+#   A  MODE=diag, target reports READ-ONLY, 4 GiB ALLYBACKUP connected, Secure Boot + kernel lockdown
 #        -> summary + hint, ally-ssd.conf.revive for TESTSN01, target copied to ALLYBACKUP as a
 #           valid disk.vhd (decoy not copied), REPORT_public.md without serials, NVMe untouched;
 #           menu: no erase item (model not MZVMA), Copy -> already complete, summary viewer, Power off
@@ -36,6 +37,7 @@ L=""
 TGT_OPT=""     # extra -device nvme options for the target (e.g. a read-only critical warning)
 BKP=""         # backup drive image to connect, if any
 KEYS=()        # qmp_keys.py steps: press keys in the on-screen menu during the boot
+SECUREBOOT=1   # 1: OVMF with Microsoft keys enrolled (Secure Boot on), 0: plain OVMF (off)
 SUDO=""; [ "$(id -u)" = 0 ] || SUDO=sudo
 export MTOOLS_SKIP_CHECK=1
 
@@ -47,10 +49,10 @@ U1="$T/usb.img@@$P1_OFF"
 U2="$T/usb.img@@$P2_OFF"
 
 # serial console + short on-screen pauses for the test copy only
-mcopy -i "$U1" ::/boot/grub/grubsrcd.cfg "$T/grub.cfg"
-sed -i 's/pcie_aspm.policy=performance$/& console=tty0 console=ttyS0,115200n8 allyssd.fast=1/' "$T/grub.cfg"
+mcopy -i "$U1" ::/boot/grub/grub.cfg "$T/grub.cfg"
+sed -i 's/^set allyssd_extra=""$/set allyssd_extra="console=tty0 console=ttyS0,115200n8 allyssd.fast=1"/' "$T/grub.cfg"
 grep -q 'allyssd.fast=1' "$T/grub.cfg"
-mcopy -o -i "$U1" "$T/grub.cfg" ::/boot/grub/grubsrcd.cfg
+mcopy -o -i "$U1" "$T/grub.cfg" ::/boot/grub/grub.cfg
 
 head -c 3G /dev/urandom > "$T/target.img"
 TARGET_SUM=$(sha256sum < "$T/target.img")
@@ -62,7 +64,9 @@ truncate -s 1G "$T/backup-small.img"; mkfs.exfat -L ALLYBACKUP "$T/backup-small.
 pick() { local f; for f in "$@"; do [ -f "$f" ] && { echo "$f"; return 0; }; done; return 1; }
 OVMF_CODE=$(pick /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd) || { echo "OVMF firmware not found"; exit 1; }
 OVMF_VARS=$(pick /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd) || { echo "OVMF vars not found"; exit 1; }
-if [ -w /dev/kvm ]; then ACCEL=(-machine "q35,accel=kvm" -cpu host); else ACCEL=(-machine "q35,accel=tcg" -cpu max); echo "WARNING: no KVM, using TCG (slow)"; fi
+OVMF_SB_CODE=$(pick /usr/share/OVMF/OVMF_CODE_4M.secboot.fd) || { echo "OVMF Secure Boot firmware not found"; exit 1; }
+OVMF_SB_VARS=$(pick /usr/share/OVMF/OVMF_VARS_4M.ms.fd) || { echo "OVMF vars with Microsoft keys not found"; exit 1; }
+if [ -w /dev/kvm ]; then ACCEL=(-machine "q35,smm=on,accel=kvm" -cpu host); else ACCEL=(-machine "q35,smm=on,accel=tcg" -cpu max); echo "WARNING: no KVM, using TCG (slow)"; fi
 
 fail() {
     echo "FAIL: $*"
@@ -71,21 +75,26 @@ fail() {
 }
 setcfg() { printf '%s\n' "$@" > "$T/ally-ssd.conf"; mcopy -o -i "$U2" "$T/ally-ssd.conf" ::/ally-ssd.conf; }
 getlogs() { rm -rf "$T/logs-$PHASE"; mkdir -p "$T/logs-$PHASE"; mcopy -s -n -i "$U2" "::/*" "$T/logs-$PHASE/"; L="$T/logs-$PHASE"; }
-boot() { # boot <phase> <timeout_s>   (uses TGT_OPT, BKP and KEYS)
+boot() { # boot <phase> <timeout_s>   (uses TGT_OPT, BKP, KEYS and SECUREBOOT)
     PHASE=$1
-    local bk=() kb=() qpid rc
+    local bk=() kb=() fw=() qpid rc
     [ -n "$BKP" ] && bk=(-drive "if=none,id=bkp,format=raw,file=$BKP" -device "usb-storage,bus=xhci.0,drive=bkp")
     rm -f "$T/qmp.sock" "$T/serial-$PHASE.log"
     [ ${#KEYS[@]} -gt 0 ] && kb=(-qmp "unix:$T/qmp.sock,server=on,wait=off" -device "usb-kbd,bus=xhci.0")
-    echo "==> [$PHASE] booting (timeout $2 s)${TGT_OPT:+ target$TGT_OPT}${BKP:+ backup=${BKP##*/}}${KEYS[*]:+ keys: ${KEYS[*]}}"
-    cp "$OVMF_VARS" "$T/vars.fd"
+    if [ "$SECUREBOOT" = 1 ]; then
+        cp "$OVMF_SB_VARS" "$T/vars.fd"
+        fw=(-global driver=cfi.pflash01,property=secure,value=on
+            -drive "if=pflash,format=raw,readonly=on,file=$OVMF_SB_CODE" -drive "if=pflash,format=raw,file=$T/vars.fd")
+    else
+        cp "$OVMF_VARS" "$T/vars.fd"
+        fw=(-drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" -drive "if=pflash,format=raw,file=$T/vars.fd")
+    fi
+    echo "==> [$PHASE] booting (timeout $2 s, Secure Boot $([ "$SECUREBOOT" = 1 ] && echo on || echo off))${TGT_OPT:+ target$TGT_OPT}${BKP:+ backup=${BKP##*/}}${KEYS[*]:+ keys: ${KEYS[*]}}"
     local t0=$SECONDS
-    timeout "$2" qemu-system-x86_64 "${ACCEL[@]}" -smp 4 -m 6144 \
-        -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
-        -drive if=pflash,format=raw,file="$T/vars.fd" \
+    timeout "$2" qemu-system-x86_64 "${ACCEL[@]}" -smp 4 -m 6144 "${fw[@]}" \
         -device qemu-xhci,id=xhci \
         -drive if=none,id=usb,format=raw,file="$T/usb.img" \
-        -device usb-storage,bus=xhci.0,drive=usb,bootindex=1 \
+        -device usb-storage,bus=xhci.0,drive=usb,bootindex=1,removable=on \
         "${bk[@]}" "${kb[@]}" \
         -drive if=none,id=decoy,format=raw,file="$T/decoy.img" \
         -device nvme,serial=$DECOY_SN,drive=decoy \
@@ -117,9 +126,10 @@ no_serials() { # no_serials <file>: public report exists, serials only in masked
 
 # ---------- K: button test (keys pressed through QMP) ----------
 setcfg "MODE=inputtest"
-KEYS=("wait=[menu: inputtest]" tap=up tap=down tap=ret tap=esc)
+KEYS=("wait=[menu: inputtest]" tap=up tap=down tap=ret tap=esc); SECUREBOOT=0
 boot K 600
-KEYS=()
+KEYS=(); SECUREBOOT=1
+grep -aq "secure boot: disabled" "$T/serial-K.log" || fail "K must run with Secure Boot off: $(grep -ao 'secure boot: [a-z]*' "$T/serial-K.log")"
 K="$L/inputtest_1.txt"
 [ -f "$K" ] || fail "no button test log"
 for k in KEY_UP KEY_DOWN KEY_ENTER KEY_ESC "== /proc/bus/input/devices" "== summary"; do
@@ -155,6 +165,8 @@ target_same || fail "diag wrote to the target"
 grep -q ' ro=1' "$L/diag_1/00_progress.txt" || fail "NVMe not switched to read-only"
 grep -q ' ro=0' "$L/diag_1/00_progress.txt" && fail "an NVMe stayed writable during diag"
 echo "    $(grep -o 'console font .*' "$L/diag_1/00_progress.txt")"
+grep -q "secure boot: enabled; lockdown: integrity" "$L/diag_1/00_progress.txt" \
+    || fail "diag did not run with Secure Boot + kernel lockdown: $(grep -o 'secure boot.*' "$L/diag_1/00_progress.txt")"
 R="$L/ally-ssd.conf.revive"
 [ -f "$R" ] || fail "ally-ssd.conf.revive not written"
 grep -qx 'MODE=revive' "$R" && grep -qx "TARGET_SN=$TARGET_SN" "$R" && grep -qx 'MODEL_MATCH=MZVMA' "$R" \

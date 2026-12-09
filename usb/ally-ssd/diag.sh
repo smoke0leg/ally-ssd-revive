@@ -38,7 +38,7 @@ runsh() { # runsh <logname> "<shell pipeline>"
     sync; return $rc
 }
 
-step "ally-ssd-revive $TOOLKIT_VERSION diag; log dir $OUT; console font ${UI_FONT:-default}"
+step "ally-ssd-revive $TOOLKIT_VERSION diag; log dir $OUT; console font ${UI_FONT:-default}; secure boot: $(sb_state); lockdown: $(lockdown_state)"
 for b in /dev/nvme*n*; do [ -b "$b" ] && echo "$b ro=$(blockdev --getro "$b")"; done >>"$PROG"; sync
 
 # ---------- 3. system context ----------
@@ -53,7 +53,8 @@ runsh 02_pci   'for d in $(lspci -D | grep -i "non-volatile" | cut -d" " -f1); d
 run 03_blk     lsblk -o NAME,SIZE,TYPE,RO,MODEL,SERIAL,FSTYPE,LABEL,PARTTYPE,PARTLABEL
 run 03_blk     blkid
 runsh 03_blk   'grep -H . /sys/module/nvme_core/parameters/* /sys/module/nvme/parameters/* 2>/dev/null'
-runsh 01_system 'ls /usr/share/kbd/consolefonts/ | grep -E "^(ter-v32|latarcyrheb-sun32|solar24x32|sun12x22)"; cat /sys/class/graphics/fb0/name 2>&1; dmesg | grep -i fbcon'
+runsh 01_system 'ls /usr/share/consolefonts /usr/share/kbd/consolefonts 2>/dev/null | grep -iE "terminus.*32|ter-v32|latarcyrheb-sun32|solar24x32|sun12x22"; cat /sys/class/graphics/fb0/name 2>&1; dmesg | grep -i fbcon'
+runsh 01_system 'mokutil --sb-state 2>&1; cat /sys/kernel/security/lockdown 2>&1; dmesg | grep -iE "secure ?boot|lockdown"'
 
 CTRLS=$(nvme_ctrls)
 NSS=$(nvme_nss)

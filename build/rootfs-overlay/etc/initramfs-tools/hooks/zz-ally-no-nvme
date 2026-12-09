@@ -1,0 +1,10 @@
+#!/bin/sh
+# ally-ssd-revive: keep NVMe drivers OUT of the initramfs.
+# The live medium is a USB stick, so NVMe is not needed to boot. Without the driver, no NVMe
+# partition is visible - let alone probed or mounted - while the initramfs looks for the medium.
+# The toolkit's own scripts load nvme later and switch every NVMe block device to read-only first.
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0 ;; esac
+find "${DESTDIR}" -path '*/kernel/drivers/nvme/*' -name '*.ko*' -delete
+exit 0
