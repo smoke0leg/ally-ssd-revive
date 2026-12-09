@@ -114,6 +114,7 @@ grep -q "Backup: complete: disk.vhd" "$S" || fail "backup not reported complete:
 target_same || fail "diag wrote to the target"
 grep -q ' ro=1' "$L/diag_1/00_progress.txt" || fail "NVMe not switched to read-only"
 grep -q ' ro=0' "$L/diag_1/00_progress.txt" && fail "an NVMe stayed writable during diag"
+echo "    $(grep -o 'console font .*' "$L/diag_1/00_progress.txt")"
 R="$L/ally-ssd.conf.revive"
 [ -f "$R" ] || fail "ally-ssd.conf.revive not written"
 grep -qx 'MODE=revive' "$R" && grep -qx "TARGET_SN=$TARGET_SN" "$R" && grep -qx 'MODEL_MATCH=MZVMA' "$R" \

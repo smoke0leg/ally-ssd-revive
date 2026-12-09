@@ -31,9 +31,10 @@ PROG_ACTIVE=0
 ui_init() {
     local f
     for f in ter-v32b ter-v32n latarcyrheb-sun32 solar24x32 sun12x22; do
-        setfont -C /dev/tty1 "$f" 2>/dev/null && break
-        setfont "$f" 2>/dev/null && break
+        setfont -C /dev/tty1 "$f" 2>/dev/null && { UI_FONT=$f; break; }
+        setfont "$f" 2>/dev/null && { UI_FONT=$f; break; }
     done
+    export UI_FONT
     setterm --blank 0 --powerdown 0 >/dev/tty1 2>/dev/null
     return 0
 }

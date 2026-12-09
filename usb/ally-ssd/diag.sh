@@ -38,7 +38,7 @@ runsh() { # runsh <logname> "<shell pipeline>"
     sync; return $rc
 }
 
-step "ally-ssd-revive $TOOLKIT_VERSION diag; log dir $OUT"
+step "ally-ssd-revive $TOOLKIT_VERSION diag; log dir $OUT; console font ${UI_FONT:-default}"
 for b in /dev/nvme*n*; do [ -b "$b" ] && echo "$b ro=$(blockdev --getro "$b")"; done >>"$PROG"; sync
 
 # ---------- 3. system context ----------
@@ -189,10 +189,11 @@ read_tail() { tr '\r' '\n' <"$1" 2>/dev/null | sed 's/\x1b\[[0-9;]*[A-Za-z]//g' 
 TABLE=""; HINT=""; RO_N=0; RO_SN=""; RO_MN=""; RO_FR=""; MDTAB=""
 for c in $CTRLS; do
     sn=$(idf "$c" sn); mn=$(idf "$c" mn); fr=$(idf "$c" fr); cw=$(cw_of "$c")
-    gb=$(( $(cat "/sys/block/$(basename "$c")n1/size" 2>/dev/null || echo 0) * 512 / 1000000000 ))
+    by=$(( $(cat "/sys/block/$(basename "$c")n1/size" 2>/dev/null || echo 0) * 512 ))
+    if [ "$by" -ge 1000000000 ]; then gb="$(( by / 1000000000 )) GB"; else gb="$(( by / 1000000 )) MB"; fi
     TABLE+="$(printf '%-8s %-34s sn=%-22s fw=%-10s critical_warning=%s (%s)' "$(basename "$c")" "$mn" "$sn" "$fr" "${cw:-?}" "$(cw_text "$cw")")
 "
-    MDTAB+="| $(basename "$c") | $mn | $sn | $fr | $gb GB | ${cw:-?} ($(cw_text "$cw")) |
+    MDTAB+="| $(basename "$c") | $mn | $sn | $fr | $gb | ${cw:-?} ($(cw_text "$cw")) |
 "
     if [ -n "$cw" ] && [ $(( cw & 8 )) -ne 0 ]; then
         RO_N=$(( RO_N + 1 )); RO_SN=$sn; RO_MN=$mn; RO_FR=$fr

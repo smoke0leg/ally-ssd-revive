@@ -413,7 +413,11 @@ if [ "$STAGE" = "1" ]; then
         warn "Copying the SSD to $BK_LABEL before erasing it. Can take 1-3 hours."
         backup_ns "$NS" "$OUT/03_backup.txt"; brc=$?
         step "backup: rc=$brc $BK_RES"
-        [ $brc -eq 0 ] || abort "backup to $BK_LABEL not complete: $BK_RES. NOTHING WAS ERASED. Boot again to continue, or disconnect $BK_LABEL to erase without a backup."
+        if [ $brc -eq 2 ]; then
+            abort "backup to $BK_LABEL not complete: $BK_RES. NOTHING WAS ERASED. Use a bigger exFAT drive, or disconnect $BK_LABEL to erase without a backup."
+        elif [ $brc -ne 0 ]; then
+            abort "backup to $BK_LABEL not complete: $BK_RES. NOTHING WAS ERASED. Boot again to continue the copy, or disconnect $BK_LABEL to erase without a backup."
+        fi
         BK="$BK_RES"
         backup_umount
     elif [ -n "$BK_NOTE" ]; then
