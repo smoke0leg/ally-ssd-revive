@@ -54,7 +54,7 @@ The last line matters. A drive that is **worn out** or has **media errors** shou
 
 ## Quick start
 
-**You need:** a USB stick of 4 GB or more (it will be erased), a charger, and on the Ally a USB-C stick or a USB-C adapter.
+**You need:** a USB stick of 1 GB or more (it will be erased), a charger, and on the Ally a USB-C stick or a USB-C adapter.
 
 ### 1. Write the image
 

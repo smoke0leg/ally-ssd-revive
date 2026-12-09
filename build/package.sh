@@ -22,7 +22,7 @@ cat > RELEASE_NOTES.md <<EOF
 | \`$IMG.xz\` | ${XZ_MB} MB | Bootable USB image (${IMG_MB} MB unpacked). Write it with **Rufus**, **balenaEtcher** or \`dd\` - no need to unpack first. |
 | \`SHA256SUMS\` | | Checksums of the compressed and the raw image |
 
-Any USB stick of 4 GB or more. **Everything on the stick is erased** when you write the image.
+Any USB stick of 1 GB or more. **Everything on the stick is erased** when you write the image.
 
 ## Use
 

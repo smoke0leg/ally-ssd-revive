@@ -4,7 +4,7 @@
 
 Boots with Secure Boot on.
 
-- **New base: a minimal Debian 13 live system instead of SystemRescue.** The boot chain is signed: shim by Microsoft, GRUB and the kernel by Debian. Firmware that trusts Microsoft's third-party UEFI CA boots the stick with Secure Boot on. You no longer have to change BIOS settings, and BitLocker does not ask for the recovery key afterwards.
+- **New base: a minimal Debian 13 live system instead of SystemRescue.** The image shrank from 1.4 GB to about 600 MB; a 1 GB stick is enough. The boot chain is signed: shim by Microsoft, GRUB and the kernel by Debian. Firmware that trusts Microsoft's third-party UEFI CA boots the stick with Secure Boot on. You no longer have to change BIOS settings, and BitLocker does not ask for the recovery key afterwards.
 - The kernel runs in lockdown mode under Secure Boot. Everything the toolkit does (NVMe admin commands, sanitize, ddrescue, sysfs) works the same. The diagnostics log the Secure Boot and lockdown state.
 - **Kernel 7.3 and AMD GPU firmware from trixie-backports**, so recent handhelds get a working screen.
 - **NVMe is invisible while booting.** The NVMe driver is not in the initramfs, so no NVMe partition is probed or mounted while the system looks for the stick. The toolkit loads the driver itself, as before.
