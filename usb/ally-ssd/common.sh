@@ -31,9 +31,9 @@ PROG_ACTIVE=0
 ui_init() {
     local f err=""
     UI_FONT=""
-    # fbcon takes over a VT only once something is printed on it (deferred take-over);
-    # until then the VT is a dummy console and setfont fails.
-    printf '\n' >/dev/tty1 2>/dev/null; sleep 1
+    # fbcon takes over a VT only once a visible character is printed on it (deferred take-over;
+    # blanks and newlines don't count). Until then the VT is a dummy console and setfont fails.
+    printf 'ally-ssd-revive\n' >/dev/tty1 2>/dev/null; sleep 1
     for f in ter-v32b ter-v32n latarcyrheb-sun32 solar24x32 sun12x22; do
         err=$(setfont -C /dev/tty1 "$f" 2>&1) && { UI_FONT=$f; break; }
         err=$(setfont "$f" 2>&1) && { UI_FONT=$f; break; }
