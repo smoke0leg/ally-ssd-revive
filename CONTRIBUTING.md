@@ -24,4 +24,4 @@ CI runs both, including the QEMU end-to-end test with a decoy NVMe drive. A PR t
 
 ## Releases
 
-Push a tag `vX.Y.Z`. The workflow builds the image from the pinned SystemRescue ISO, runs the end-to-end test, and publishes `.img.xz`, `SHA256SUMS` and the release notes.
+Push a tag `vX.Y.Z`. The workflow builds the Debian live image (`build/rootfs.sh` + `build/build-image.sh`), runs the end-to-end test with Secure Boot on, and publishes `.img.xz`, `SHA256SUMS` and the release notes.

@@ -22,6 +22,7 @@ SOFTWARE.
 
 ---
 
-The release disk images additionally contain SystemRescue (https://www.system-rescue.org),
-which is distributed under its own licenses (GNU GPL and others). See BUILDINFO in each
-release for the exact upstream version, checksum and the list of changes.
+The release disk images additionally contain Debian packages (https://www.debian.org),
+each distributed under its own license (GNU GPL and others). The list of packages and
+versions is in live/packages.txt on the image; sources are at https://snapshot.debian.org.
+Images up to v1.2 contained SystemRescue (https://www.system-rescue.org) instead.

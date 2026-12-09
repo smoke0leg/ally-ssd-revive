@@ -32,7 +32,8 @@ log "host tools"
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends mmdebstrap squashfs-tools sbsigntool binutils ca-certificates >/dev/null
 
-rm -rf "$OUT"; mkdir -p "$OUT/live" "$OUT/efi"
+mkdir -p "$OUT"; find "$OUT" -mindepth 1 -delete      # $OUT is a bind mount: empty it, keep it
+mkdir -p "$OUT/live" "$OUT/efi"
 ROOT=/tmp/ally-rootfs
 rm -rf "$ROOT"
 

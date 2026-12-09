@@ -62,8 +62,8 @@ Download `ally-ssd-revive-*.img.xz` from the [latest release](https://github.com
 
 ### 2. Boot it: read-only diagnostics (safe)
 
-1. Open the BIOS. On the ROG Ally family: hold **Volume −**, press **Power**, and keep holding **Volume −** until the BIOS appears. Turn **Secure Boot off**; it is in Advanced Mode, on the Security tab.
-2. Boot the stick: in the BIOS, open **Boot Menu** and pick the USB stick.
+1. Open the BIOS. On the ROG Ally family: hold **Volume −**, press **Power**, and keep holding **Volume −** until the BIOS appears. **Secure Boot can stay on**: the stick's boot chain is signed (see the [FAQ](#faq)).
+2. Boot the stick: in the BIOS, open **Boot Menu** and pick the USB stick. If the firmware refuses it, turn Secure Boot off (Advanced Mode → Security tab) and read the BitLocker note in the FAQ first.
 3. Wait. The default boot entry starts by itself after 5 s. It writes **nothing** to any NVMe drive and powers off by itself after 15–50 min. Long steps show a progress bar with the time left, in a large font.
 
 > [!TIP]
@@ -170,6 +170,7 @@ flowchart TD
 ally-ssd-revive is built so that the destructive path is hard to reach by accident:
 
 - **Read-only by default.** With no config, a missing config, or an unknown mode, the stick runs diagnostics, and every NVMe block device is switched to read-only (`blockdev --setro`) first.
+- **NVMe stays hidden while booting.** The NVMe driver is left out of the initramfs, so no NVMe partition is visible, let alone probed or mounted, while the system looks for the stick. The toolkit loads the driver itself.
 - **Armed by serial number.** Revive starts only when `TARGET_SN` matches **exactly one** NVMe drive. The tool never assumes `/dev/nvme0`, and it looks the target up again by serial after each driver reload. Other drives in a desktop PC are never touched.
 - **Model guard.** Revive also requires the model to contain `MODEL_MATCH`. The default is `MZVMA`, the Samsung BM9H1 family. Use `ANY` for other SSDs.
 - **Hard to arm by accident.** The boot menu entries can force diagnostics or turn the toolkit off, but never start a revive. The menu after diagnostics offers the erase only for a drive those diagnostics just found read-only and whose model passes the model guard. It acts only after you **hold A for 3 seconds** on a screen that names the drive; a tap, B, or no input does nothing. The other way is a deliberate rename of `ally-ssd.conf.revive`, on another device.
@@ -178,7 +179,7 @@ ally-ssd-revive is built so that the destructive path is hard to reach by accide
 - **Refuses** if the target holds the boot stick or the log partition, or has anything mounted.
 - **Config is parsed, never executed.** Notepad's CRLF line endings, a BOM, quotes and comments are all fine.
 - **Ends cleanly.** Every path ends in a clean power-off, so the tool doesn't add another unsafe shutdown to a drive that may have died from them.
-- **Tested on every commit.** CI boots the real image in QEMU with **two** NVMe drives. A decoy drive is enumerated first, and the test fails if even one bit on it changes. The test also checks:
+- **Tested on every commit.** CI boots the real image in QEMU with **Secure Boot on** (OVMF with Microsoft's keys; one scenario with it off) and **two** NVMe drives. A decoy drive is enumerated first, and the test fails if even one bit on it changes. The test also checks:
   - the empty-serial, wrong-serial and wrong-model refusals;
   - a real exFAT backup drive (the `disk.vhd` must match the target byte for byte and carry a valid VHD footer);
   - a too-small backup drive, which must stop the revive before the erase;
@@ -196,7 +197,7 @@ ally-ssd-revive is built so that the destructive path is hard to reach by accide
 ## After a successful revive
 
 1. **BIOS:** set the correct **date and time**. On the test Ally the clock had reset to months in the past, which can break HTTPS downloads during recovery.
-2. **BIOS:** turn **Secure Boot** back on. Anti-cheat games need it.
+2. **BIOS:** if you turned **Secure Boot** off, turn it back on. Anti-cheat games need it.
 3. **Reinstall Windows:**
    - **ASUS Cloud Recovery** in the BIOS, if your model offers it. This brings the drivers, Armoury Crate and the full-screen experience.
    - Otherwise, use a Windows 11 USB from Microsoft plus the drivers from ASUS support for your model. The license is stored in the BIOS (OA3), so Windows activates by itself.
@@ -226,9 +227,11 @@ After sanitize the controller should come back from a **real power-off**, not a 
 </details>
 
 <details>
-<summary><b>Why must Secure Boot be off?</b></summary>
+<summary><b>Do I need to turn Secure Boot off?</b></summary>
 
-The image boots SystemRescue's own GRUB, which is not Microsoft-signed. Turn Secure Boot back on when you are done.
+Normally not. The image is a small Debian 13 system with a signed boot chain: `shim` signed by Microsoft, then GRUB and the Linux kernel signed by Debian. Firmware that trusts Microsoft's third-party UEFI CA boots it with Secure Boot on, and the kernel then runs in lockdown mode, which the toolkit doesn't mind. Booting the stick this way also leaves BitLocker alone: Windows won't ask for the recovery key afterwards.
+
+If your firmware still refuses the stick, look for an option such as *Allow Microsoft 3rd Party UEFI CA*, or turn Secure Boot off. If Windows on the drive uses BitLocker or device encryption, either suspend it first in an admin PowerShell (`Suspend-BitLocker -MountPoint "C:" -RebootCount 0`, later `Resume-BitLocker -MountPoint "C:"`), or turn Secure Boot back on before Windows starts again. Otherwise Windows asks for the [recovery key](https://account.microsoft.com/devices/recoverykey).
 </details>
 
 <details>
@@ -258,11 +261,11 @@ To help fix it, boot the stick and pick **"button test"** in the boot menu, then
 </details>
 
 <details>
-<summary><b>I don't want a 1.4 GB custom image. Can I build the stick by hand?</b></summary>
+<summary><b>I don't want a custom image. Can I build the stick by hand?</b></summary>
 
-Yes. Write the [official SystemRescue 13.03 ISO](https://www.system-rescue.org/Download/) with Rufus (ISO mode). Then copy `usb/ally-ssd/` and `usb/autorun/` from this repo to the root of the stick.
+Yes, with Secure Boot off. Write the [official SystemRescue 13.03 ISO](https://www.system-rescue.org/Download/) with Rufus (ISO mode). Then copy `usb/ally-ssd/` and `usb/autorun/` from this repo to the root of the stick. The scripts detect SystemRescue and run from its autorun.
 
-Without the second partition, logs and `ally-ssd.conf` go to the stick's own partition. The extra kernel parameters are also applied at runtime.
+Without the second partition, logs and `ally-ssd.conf` go to the stick's own partition. The extra kernel parameters are also applied at runtime. The on-screen menu and the large font work there too.
 </details>
 
 ## Compatibility
@@ -275,17 +278,27 @@ Without the second partition, logs and `ally-ssd.conf` go to the stick's own par
 
 ## Build it yourself
 
-The release image is built by GitHub Actions from the **official SystemRescue 13.03 ISO**, pinned by SHA-256. The build runs no root commands and loop-mounts nothing.
+The release image is built by GitHub Actions:
+
+- [`build/rootfs.sh`](build/rootfs.sh) builds a minimal **Debian 13** live system with `mmdebstrap` inside a `debian:trixie` container. The kernel and AMD GPU firmware come from `trixie-backports`, so new handhelds are supported.
+- It takes the signed boot chain from Debian's own packages (`shim-signed`, `grub-efi-amd64-signed`) and checks every signature with `sbverify`.
+- It checks that each command the toolkit uses is present, and that the NVMe driver is **not** in the initramfs.
+- [`build/build-image.sh`](build/build-image.sh) assembles the two FAT32 partitions with `mtools`, without loop mounts.
+
+Every package and version is listed in `live/packages.txt` on the stick.
 
 ```bash
-sudo apt install xorriso mtools dosfstools fdisk xz-utils      # Debian/Ubuntu
-build/build-image.sh v1.1.0          # -> dist/ally-ssd-revive-v1.1.0.img
-test/e2e.sh dist/ally-ssd-revive-v1.1.0.img   # needs qemu-system-x86, qemu-utils, ovmf, jq, exfatprogs, sudo; KVM recommended
-build/package.sh v1.1.0              # -> .img.xz + SHA256SUMS + release notes
+sudo apt install docker.io mtools dosfstools fdisk xz-utils     # Debian/Ubuntu
+build/build-image.sh v1.3.0          # -> dist/ally-ssd-revive-v1.3.0.img
+test/e2e.sh dist/ally-ssd-revive-v1.3.0.img   # needs qemu-system-x86, qemu-utils, ovmf, jq, exfatprogs, sudo; KVM recommended
+build/package.sh v1.3.0              # -> .img.xz + SHA256SUMS + release notes
 ```
 
 ```
-usb/autorun/autorun      entry point started by SystemRescue at boot (picks the mode)
+build/rootfs.sh          Debian live root fs + signed boot chain (runs in a debian:trixie container)
+build/rootfs-overlay/    systemd unit that starts the toolkit, initramfs hook without NVMe
+usb/autorun/autorun      entry point started at boot (picks the mode)
+usb/ally-ssd/menu.py     on-screen menu and button test (gamepad / volume buttons / keyboard via evdev)
 usb/ally-ssd/common.sh   shared helpers: log partition, config parser, NVMe lookup, screen + progress,
                          ALLYBACKUP copy (ddrescue + VHD footer), public report masking
 usb/ally-ssd/diag.sh     read-only diagnostics
@@ -306,8 +319,9 @@ ally-ssd-revive is free and will stay free. If it brought your handheld back and
 ## Credits and license
 
 - Scripts: [MIT](LICENSE).
-- The image contains [SystemRescue](https://www.system-rescue.org), free software under the GPL. Its sources are at [gitlab.com/systemrescue](https://gitlab.com/systemrescue/systemrescue-sources). Each release lists exactly what was changed (`BUILDINFO`).
+- The image contains [Debian](https://www.debian.org) 13 packages, free software under their own licenses (GPL and others). The exact list is in `live/packages.txt` on the stick. Sources are at [snapshot.debian.org](https://snapshot.debian.org) and [sources.debian.org](https://sources.debian.org). Each release describes its build in `BUILDINFO`.
+- Versions up to 1.2 were based on [SystemRescue](https://www.system-rescue.org), which is also where the first real revive ran.
 - Built on `nvme-cli`, `smartmontools`, `ddrescue` and `openssl`.
-- Not affiliated with ASUS, Microsoft, Samsung or SystemRescue. All trademarks belong to their owners.
+- Not affiliated with ASUS, Microsoft, Samsung or Debian. All trademarks belong to their owners.
 
 <p align="center"><sub>If this saved your handheld, a ⭐ helps the next person find it.</sub></p>
