@@ -83,7 +83,7 @@ boot() { # boot <phase> <timeout_s>   (uses TGT_OPT, BKP, KEYS and SECUREBOOT)
     [ ${#KEYS[@]} -gt 0 ] && kb=(-qmp "unix:$T/qmp.sock,server=on,wait=off" -device "usb-kbd,bus=xhci.0")
     if [ "$SECUREBOOT" = 1 ]; then
         cp "$OVMF_SB_VARS" "$T/vars.fd"
-        fw=(-global driver=cfi.pflash01,property=secure,value=on
+        fw=(-global "driver=cfi.pflash01,property=secure,value=on"
             -drive "if=pflash,format=raw,readonly=on,file=$OVMF_SB_CODE" -drive "if=pflash,format=raw,file=$T/vars.fd")
     else
         cp "$OVMF_VARS" "$T/vars.fd"
