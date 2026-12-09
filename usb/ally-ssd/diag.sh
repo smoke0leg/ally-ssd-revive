@@ -53,6 +53,7 @@ runsh 02_pci   'for d in $(lspci -D | grep -i "non-volatile" | cut -d" " -f1); d
 run 03_blk     lsblk -o NAME,SIZE,TYPE,RO,MODEL,SERIAL,FSTYPE,LABEL,PARTTYPE,PARTLABEL
 run 03_blk     blkid
 runsh 03_blk   'grep -H . /sys/module/nvme_core/parameters/* /sys/module/nvme/parameters/* 2>/dev/null'
+runsh 01_system 'ls /usr/share/kbd/consolefonts/ | grep -E "^(ter-v32|latarcyrheb-sun32|solar24x32|sun12x22)"; cat /sys/class/graphics/fb0/name 2>&1; dmesg | grep -i fbcon'
 
 CTRLS=$(nvme_ctrls)
 NSS=$(nvme_nss)

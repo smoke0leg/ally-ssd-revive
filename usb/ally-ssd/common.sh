@@ -29,11 +29,16 @@ PROG_ACTIVE=0
 
 # Big console font (readable on a 7" 1080p screen) and no console blanking during long runs.
 ui_init() {
-    local f
+    local f err=""
+    UI_FONT=""
+    # fbcon takes over a VT only once something is printed on it (deferred take-over);
+    # until then the VT is a dummy console and setfont fails.
+    printf '\n' >/dev/tty1 2>/dev/null; sleep 1
     for f in ter-v32b ter-v32n latarcyrheb-sun32 solar24x32 sun12x22; do
-        setfont -C /dev/tty1 "$f" 2>/dev/null && { UI_FONT=$f; break; }
-        setfont "$f" 2>/dev/null && { UI_FONT=$f; break; }
+        err=$(setfont -C /dev/tty1 "$f" 2>&1) && { UI_FONT=$f; break; }
+        err=$(setfont "$f" 2>&1) && { UI_FONT=$f; break; }
     done
+    [ -n "$UI_FONT" ] || UI_FONT="default (setfont: $(echo "$err" | head -n 1))"
     export UI_FONT
     setterm --blank 0 --powerdown 0 >/dev/tty1 2>/dev/null
     return 0
