@@ -17,6 +17,7 @@ ISO_NAME="systemrescue-${SR_VER}-amd64.iso"
 ISO_URL="https://fastly-cdn.system-rescue.org/releases/${SR_VER}/${ISO_NAME}"
 ISO_SHA256=b71b98ba6b92145524cb1a72206b9888a59861ad6fb05d127faf618ca0136891
 NVME_PARAMS="nvme_core.default_ps_max_latency_us=0 nvme_core.io_timeout=255 pcie_aspm.policy=performance"
+KPARAMS="consoleblank=0 $NVME_PARAMS"      # no console blanking during multi-hour runs
 LOG_MIB=256
 CACHE=${CACHE:-cache}
 WORK=${WORK:-work}
@@ -57,7 +58,7 @@ grep -q "TOOLKIT_VERSION=\"$VERSION\"" "$WORK/root/ally-ssd/common.sh"
 
 # ---------- 4. boot menu ----------
 # default entry: renamed, NVMe power-saving off, long I/O timeout; menu timeout 30 s -> 5 s
-awk -v p="$NVME_PARAMS" '
+awk -v p="$KPARAMS" '
     /^\tset timeout=[0-9]+$/ && !t { sub(/=[0-9]+/, "=5"); t = 1 }
     $0 == "menuentry \047Boot SystemRescue using default options\047 {" {
         $0 = "menuentry \047Ally SSD Revive - start (mode from ally-ssd.conf, default: read-only diagnostics)\047 {"; m = 1
@@ -67,7 +68,7 @@ awk -v p="$NVME_PARAMS" '
     END { if (!t || !d) exit 1 }
 ' "$GRUBCFG" > "$GRUBCFG.new" || { echo "grubsrcd.cfg layout changed - patch failed" >&2; exit 1; }
 mv "$GRUBCFG.new" "$GRUBCFG"
-grep -q "iomem=relaxed $NVME_PARAMS\$" "$GRUBCFG"
+grep -q "iomem=relaxed $KPARAMS\$" "$GRUBCFG"
 
 # extra entries, sourced by grubsrcd.cfg from custom.cfg
 INITRD="/sysresccd/boot/intel_ucode.img /sysresccd/boot/amd_ucode.img /sysresccd/boot/x86_64/sysresccd.img"
@@ -76,7 +77,7 @@ cat > "$WORK/root/boot/grub/custom.cfg" <<EOF
 
 menuentry 'Ally SSD Revive - read-only diagnostics only (ignores ally-ssd.conf)' {
 	set gfxpayload=keep
-	linux /sysresccd/boot/x86_64/vmlinuz archisobasedir=sysresccd \$archiso_param iomem=relaxed $NVME_PARAMS allyssd.mode=diag
+	linux /sysresccd/boot/x86_64/vmlinuz archisobasedir=sysresccd \$archiso_param iomem=relaxed $KPARAMS allyssd.mode=diag
 	initrd $INITRD
 }
 
@@ -132,7 +133,7 @@ base:          SystemRescue $SR_VER ($ISO_NAME)
 base sha256:   $ISO_SHA256
 base source:   $ISO_URL
 changes:       added /ally-ssd/ and /autorun/autorun, edited /boot/grub/grubsrcd.cfg (default entry,
-               timeout 5 s, kernel params: $NVME_PARAMS), replaced /boot/grub/custom.cfg,
+               timeout 5 s, kernel params: $KPARAMS), replaced /boot/grub/custom.cfg,
                added partition 2 (FAT32 ALLYLOGS)
 EOF
 rm -rf "$WORK"

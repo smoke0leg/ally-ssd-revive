@@ -9,7 +9,7 @@
 CMD_TIMEOUT=180
 READ_DEADLINE=2700        # seconds per namespace for the full-surface read (45 min)
 
-say "SSD DIAGNOSTICS (read-only) - do not turn off, it powers off by itself."
+warn "SSD DIAGNOSTICS (read-only) - do not turn off, it powers off by itself."
 
 # ---------- 1. protect NVMe: set every NVMe block device read-only ----------
 for _ in $(seq 1 30); do ls /dev/nvme* >/dev/null 2>&1 && break; sleep 1; done
@@ -17,7 +17,7 @@ for b in /dev/nvme*n*; do [ -b "$b" ] && blockdev --setro "$b"; done
 
 # ---------- 2. log destination (USB only, never NVMe) ----------
 if ! mount_logs; then
-    say "ERROR: cannot mount the USB log partition ($LOG_LABEL). Take a photo of this screen."
+    bad "ERROR: cannot mount the USB log partition ($LOG_LABEL). Take a photo of this screen."
     pause 120
     poweroff_now
 fi
@@ -26,7 +26,7 @@ OUT="$BASE/diag_$n"
 mkdir -p "$OUT"
 PROG="$OUT/00_progress.txt"
 
-step()  { echo "$(date '+%F %T') $*" | tee -a "$PROG"; sync; }
+step()  { prog_end; echo "$(date '+%F %T') $*" | tee -a "$PROG"; sync; }
 run()   { # run <logname> <command...> -> command exit code
     local f="$OUT/$1.txt" rc; shift
     { echo "### $(date '+%F %T') :: $*"; timeout -k 10 "$CMD_TIMEOUT" "$@"; rc=$?; echo "### exit=$rc"; echo; } >>"$f" 2>&1
@@ -119,20 +119,50 @@ else
 fi
 
 # ---------- 8. full-surface READ test (no writes) ----------
+# A read-only SSD (the one revive would erase) is copied to a USB drive labelled ALLYBACKUP
+# instead, if one is connected: that copy reads the whole surface too.
+declare -A BKS
+RO_SNS=" "
+for c in $CTRLS; do
+    cw=$(cw_of "$c")
+    [ -n "$cw" ] && [ $(( cw & 8 )) -ne 0 ] && RO_SNS+="$(idf "$c" sn) "
+done
+if backup_mount; then
+    step "backup drive $BK_LABEL mounted ($BK_FS, $(( $(bk_free) / 1000000000 )) GB free)"
+elif [ -n "$BK_NOTE" ]; then
+    step "backup drive: $BK_NOTE"
+fi
 for ns in $NSS; do
-    s=$(basename "$ns")
+    s=$(basename "$ns"); sn=$(idf "$ns" sn)
+    if [ -n "$sn" ] && [[ $RO_SNS == *" $sn "* ]]; then
+        if [ "$BK_OK" = 1 ]; then
+            step "backup $ns to $BK_LABEL"
+            warn "Copying the read-only SSD $ns to $BK_LABEL. Can take 1-3 hours. Do not unplug anything."
+            backup_ns "$ns" "$OUT/17_${s}_read.txt"; brc=$?
+            BKS[$sn]=$BK_RES
+            step "backup $ns: rc=$brc $BK_RES"
+            [ $brc -ne 2 ] && continue      # 2 = cannot back up here (space, FAT32) -> plain read test
+        elif [ -n "$BK_NOTE" ]; then
+            BKS[$sn]="not made: $BK_NOTE"
+        fi
+    fi
     step "full read test $ns (deadline ${READ_DEADLINE}s)"
     say "Reading the whole SSD $ns (read-only). This can take 10-45 minutes."
+    size=$(blockdev --getsize64 "$ns" 2>/dev/null || echo 0)
+    r0=$(blk_sectors "$ns" 3)
     if command -v ddrescue >/dev/null; then
-        ddrescue -f -n -N "$ns" /dev/null "$OUT/17_${s}_read.map" >"$OUT/17_${s}_read.txt" 2>&1 &
+        ddrescue -f -n -N "$ns" /dev/null "$OUT/17_${s}_read.map" >>"$OUT/17_${s}_read.txt" 2>&1 &
     else
-        dd if="$ns" of=/dev/null bs=4M conv=noerror status=progress >"$OUT/17_${s}_read.txt" 2>&1 &
+        dd if="$ns" of=/dev/null bs=4M conv=noerror status=progress >>"$OUT/17_${s}_read.txt" 2>&1 &
     fi
     pid=$!
     t0=$(date +%s)
     while kill -0 "$pid" 2>/dev/null; do
         sleep 5; sync
-        if [ $(( $(date +%s) - t0 )) -gt "$READ_DEADLINE" ]; then
+        el=$(( $(date +%s) - t0 ))
+        cur=$(blk_sectors "$ns" 3)
+        [ -n "$cur" ] && [ -n "$r0" ] && progress "Reading" $(( (cur - r0) * 512 )) "$size" 0 "$el" GB
+        if [ "$el" -gt "$READ_DEADLINE" ]; then
             step "READ DEADLINE HIT on $ns - stopping read"
             kill "$pid" 2>/dev/null; sleep 5; kill -9 "$pid" 2>/dev/null
             break
@@ -153,24 +183,52 @@ done
 runsh 19_dmesg_final 'dmesg -T'
 runsh 19_dmesg_final_filtered "dmesg -T | grep -Ei 'nvme|I/O error|blk_update|medium|timeout|reset|aer|pcie|critical'"
 
-# ---------- 10. summary ----------
+# ---------- 10. summary, ready-made revive config, public report ----------
 step "summary"
-TABLE=""; HINT=""
+read_tail() { tr '\r' '\n' <"$1" 2>/dev/null | sed 's/\x1b\[[0-9;]*[A-Za-z]//g' | grep -v '^[[:space:]]*$' | tail -n "$2"; }
+TABLE=""; HINT=""; RO_N=0; RO_SN=""; RO_MN=""; RO_FR=""; MDTAB=""
 for c in $CTRLS; do
     sn=$(idf "$c" sn); mn=$(idf "$c" mn); fr=$(idf "$c" fr); cw=$(cw_of "$c")
-    TABLE="$TABLE$(printf '%-8s %-34s sn=%-22s fw=%-10s critical_warning=%s (%s)' "$(basename "$c")" "$mn" "$sn" "$fr" "${cw:-?}" "$(cw_text "$cw")")
+    gb=$(( $(cat "/sys/block/$(basename "$c")n1/size" 2>/dev/null || echo 0) * 512 / 1000000000 ))
+    TABLE+="$(printf '%-8s %-34s sn=%-22s fw=%-10s critical_warning=%s (%s)' "$(basename "$c")" "$mn" "$sn" "$fr" "${cw:-?}" "$(cw_text "$cw")")
+"
+    MDTAB+="| $(basename "$c") | $mn | $sn | $fr | $gb GB | ${cw:-?} ($(cw_text "$cw")) |
 "
     if [ -n "$cw" ] && [ $(( cw & 8 )) -ne 0 ]; then
-        HINT="$HINT
-* $mn (sn $sn) is in READ-ONLY mode. Its data is still readable: BACK IT UP FIRST if you need it.
-  To try the revive (ERASES ALL DATA on this SSD), edit ally-ssd.conf on the $LOG_LABEL partition:
-      MODE=revive
-      TARGET_SN=$sn
-  (and MODEL_MATCH must match the model; default MZVMA = Samsung BM9H1). Then boot the stick twice.
+        RO_N=$(( RO_N + 1 )); RO_SN=$sn; RO_MN=$mn; RO_FR=$fr
+        HINT+="
+* $mn (sn $sn) is in READ-ONLY mode. Its data can still be read.
+  Backup: ${BKS[${sn:-?}]:-none. To keep your files, connect a USB drive labelled $BK_LABEL (exFAT, bigger than the SSD) and boot the stick again.}
 "
     fi
 done
-[ -z "$HINT" ] && HINT="
+rm -f "$BASE/ally-ssd.conf.revive"
+if [ "$RO_N" -eq 1 ]; then
+    {
+        echo "# ally-ssd-revive configuration, prepared by diag_$n on $(date '+%F %T') for the READ-ONLY SSD"
+        echo "#   $RO_MN  sn=$RO_SN  fw=$RO_FR"
+        echo "# To arm the revive (ERASES ALL DATA on that SSD), on the $LOG_LABEL partition:"
+        echo "#   1. delete ally-ssd.conf   2. rename this file to ally-ssd.conf   3. boot the stick twice"
+        echo "# A phone does it too: plug the stick into it over USB-C and use its Files app."
+        echo "MODE=revive"
+        echo "TARGET_SN=$RO_SN"
+        case $RO_MN in
+            *MZVMA*) echo "MODEL_MATCH=MZVMA" ;;
+            *) echo "# The model '$RO_MN' has not been tested with this toolkit (tested: MZVMA = Samsung BM9H1)."
+               echo "# The revive stops at the model check. To try anyway, change the next line to MODEL_MATCH=ANY"
+               echo "MODEL_MATCH=MZVMA" ;;
+        esac
+    } >"$BASE/ally-ssd.conf.revive"
+    HINT+="  To try the revive (ERASES ALL DATA on this SSD): on the $LOG_LABEL partition delete
+  ally-ssd.conf and rename ally-ssd.conf.revive to ally-ssd.conf (a phone can do it), then boot twice.
+"
+    case $RO_MN in *MZVMA*) ;; *) HINT+="  This model is not tested - see the note in ally-ssd.conf.revive.
+" ;; esac
+elif [ "$RO_N" -gt 1 ]; then
+    HINT+="  More than one SSD is read-only: set MODE=revive and TARGET_SN=<serial> in ally-ssd.conf by hand.
+"
+fi
+[ "$RO_N" -eq 0 ] && HINT="
 No NVMe drive reports read-only mode (critical_warning bit 3). The revive is meant for that case only."
 {
     echo "SSD DIAG SUMMARY - ally-ssd-revive $TOOLKIT_VERSION  (RTC: $(date '+%F %T'))"
@@ -191,17 +249,50 @@ No NVMe drive reports read-only mode (critical_warning bit 3). The revive is mea
     done
     for ns in $NSS; do
         echo "== $ns read test (last lines)"
-        tr '\r' '\n' <"$OUT/17_$(basename "$ns")_read.txt" | grep -v '^\s*$' | tail -n 12
+        read_tail "$OUT/17_$(basename "$ns")_read.txt" 12
     done
+    for k in "${!BKS[@]}"; do echo "== backup sn=$k: ${BKS[$k]}"; done
     echo "== dmesg error-ish lines: $(dmesg | grep -ciE 'I/O error|blk_update|medium error|timeout|reset controller|aer')"
     echo; cat "$PROG"
 } >"$OUT/00_SUMMARY.txt" 2>&1
+
+# Public report: no logs, only key facts; every serial number masked by write_report.
+{
+    echo "### ally-ssd-revive diag report"
+    echo
+    echo "- toolkit: $TOOLKIT_VERSION"
+    echo "- device: $(device_line)"
+    echo "- kernel: $(uname -r)"
+    echo
+    echo "| ctrl | model | serial | firmware | size | critical_warning |"
+    echo "|---|---|---|---|---|---|"
+    printf '%s' "$MDTAB"
+    for c in $CTRLS; do
+        echo
+        echo "**SMART $(basename "$c")** (end of diag)"
+        echo '```text'
+        smart_key "$c"
+        echo '```'
+    done
+    for ns in $NSS; do
+        echo
+        echo "**Read test $(basename "$ns")**"
+        echo '```text'
+        read_tail "$OUT/17_$(basename "$ns")_read.txt" 4
+        echo '```'
+    done
+    for k in "${!BKS[@]}"; do echo; echo "- backup of $k: ${BKS[$k]}"; done
+    echo
+    echo "_Serial numbers are masked. Report form: ${REPORT_URL}_"
+} | write_report "$OUT/REPORT_public.md"
 sync
 
 step "DONE - powering off"
-say "DIAGNOSTICS DONE. Full logs: $LOG_LABEL/diag_$n/00_SUMMARY.txt"
+if [ "$RO_N" -gt 0 ]; then warn "DIAGNOSTICS DONE - READ-ONLY SSD FOUND. Logs: $LOG_LABEL/diag_$n/00_SUMMARY.txt"
+else ok "DIAGNOSTICS DONE. Logs: $LOG_LABEL/diag_$n/00_SUMMARY.txt"; fi
 printf '%s' "$TABLE"
 echo "$HINT"
-echo "Powering off in 60 s."
+echo "Report for GitHub (serials hidden): $LOG_LABEL/diag_$n/REPORT_public.md"
+echo "Powering off in 60 s. When the screen goes dark you can unplug the stick."
 pause 60
 poweroff_now

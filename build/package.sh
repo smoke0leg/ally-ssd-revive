@@ -27,8 +27,9 @@ Any USB stick of 4 GB or more. **Everything on the stick is erased** when you wr
 ## Use
 
 1. Write the image, boot it on the handheld / PC (Secure Boot **off**, charger connected).
-2. First boot runs **read-only diagnostics** and powers off. Read \`ALLYLOGS\\diag_1\\00_SUMMARY.txt\` on any PC.
-3. Only if the SSD is in read-only mode and you want to try the revive: set \`MODE=revive\` and \`TARGET_SN=<serial>\` in \`ALLYLOGS\\ally-ssd.conf\`, boot twice.
+2. First boot runs **read-only diagnostics** and powers off. The summary is on screen and in \`ALLYLOGS\\diag_1\\00_SUMMARY.txt\`.
+   Optional: a USB drive labelled \`ALLYBACKUP\` (exFAT, bigger than the SSD) gets a full copy of a read-only SSD as \`disk.vhd\`, which opens with a double-click on Windows.
+3. Only if the SSD is in read-only mode and you want to try the revive: on \`ALLYLOGS\` delete \`ally-ssd.conf\` and rename the prepared \`ally-ssd.conf.revive\` to \`ally-ssd.conf\` (a phone can do it), then boot twice.
 
 Full guide: [README](https://github.com/${GITHUB_REPOSITORY:-OWNER/ally-ssd-revive}#readme).
 

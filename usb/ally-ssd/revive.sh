@@ -7,6 +7,7 @@
 #            4K..1G with read-back -> whole-disk unique-pattern write + verify -> reload with
 #            HMB on -> ladder -> VERDICT -> power off
 #   done   : show the last verdict, change nothing, power off
+# Optional: a USB drive labelled ALLYBACKUP gets a full copy of the SSD before stage 1 erases it.
 # Boot menu adds: nvme_core.default_ps_max_latency_us=0 nvme_core.io_timeout=255 pcie_aspm.policy=performance
 
 # shellcheck source=common.sh
@@ -17,11 +18,11 @@ AESK=00112233445566778899aabbccddeeff
 AESIV=0f0e0d0c0b0a09080706050403020100
 CTRL=""; NS=""; SYSC=""; SYSB=""; SN=""; MN=""; FR=""
 
-say "SSD REVIVE - KEEP THE CHARGER CONNECTED, DO NOT TURN OFF."
+warn "SSD REVIVE - KEEP THE CHARGER CONNECTED, DO NOT TURN OFF."
 runtime_nvme_params
 
 if ! mount_logs; then
-    say "ERROR: cannot mount the USB log partition ($LOG_LABEL). Nothing was done."
+    bad "ERROR: cannot mount the USB log partition ($LOG_LABEL). Nothing was done."
     pause 120
     poweroff_now
 fi
@@ -30,7 +31,7 @@ MODEL_MATCH=$(cfg_get MODEL_MATCH)
 [ -z "$MODEL_MATCH" ] && MODEL_MATCH=MZVMA
 
 refuse() { # refuse <message>: stop before touching anything
-    say "REVIVE NOT STARTED: $*"
+    bad "REVIVE NOT STARTED: $*"
     echo "Nothing was written to any SSD. Edit ally-ssd.conf on the $LOG_LABEL partition."
     echo "Detected NVMe drives:"
     for c in $(nvme_ctrls); do echo "  $(basename "$c"): $(idf "$c" mn)  sn=$(idf "$c" sn)"; done
@@ -38,7 +39,7 @@ refuse() { # refuse <message>: stop before touching anything
     pause 120
     poweroff_now
 }
-[ -n "$TARGET_SN" ] || refuse "TARGET_SN is empty. Run MODE=diag first and copy the serial from diag_N/00_SUMMARY.txt."
+[ -n "$TARGET_SN" ] || refuse "TARGET_SN is empty. Run MODE=diag first: it writes ally-ssd.conf.revive with the serial filled in."
 case "$TARGET_SN" in *[!A-Za-z0-9_.-]*) refuse "TARGET_SN '$TARGET_SN' contains unexpected characters." ;; esac
 
 STATEF="$BASE/revive_state"
@@ -69,7 +70,7 @@ PROG="$OUT/00_progress.txt"
 
 # ---------- helpers ----------
 S()     { sync -f "$BASE" 2>/dev/null; }
-step()  { echo "$(date '+%F %T') $*" | tee -a "$PROG"; S; }
+step()  { prog_end; echo "$(date '+%F %T') $*" | tee -a "$PROG"; S; }
 run()   { # run <logname> <command...> -> command exit code
     local f="$OUT/$1.txt" rc; shift
     { echo "### $(date '+%F %T') :: $*"; timeout -k 10 "$CMD_TIMEOUT" "$@"; rc=$?; echo "### exit=$rc"; echo; } >>"$f" 2>&1
@@ -104,7 +105,7 @@ alive() {
     [ -n "$s" ] && [ "$s" -gt 0 ]
 }
 waitdev() { local _; for _ in $(seq 1 "$1"); do resolve_target && alive && [ -c "$CTRL" ] && [ -b "$NS" ] && return 0; sleep 1; done; return 1; }
-abort() { step "ABORT: $*"; say "ABORTED: $*  -- take a photo of this screen. Powering off in 120 s."; S; pause 120; poweroff_now; }
+abort() { step "ABORT: $*"; bad "ABORTED: $*  -- take a photo of this screen. Powering off in 120 s."; S; pause 120; poweroff_now; }
 safety() { # model must match; the target must not hold the boot/log media or anything mounted
     local m src
     if [ "$MODEL_MATCH" != "ANY" ]; then
@@ -183,17 +184,24 @@ reload_nvme() { # reload_nvme <tag> [modprobe options] -> 0 ok
     step "driver reloaded ($tag): target now $CTRL/$NS, max_host_mem_size_mb=$(cat /sys/module/nvme/parameters/max_host_mem_size_mb 2>/dev/null) HMB feature=$(hmb_state)"
     return 0
 }
-BG_EL=0; MON=""
+BG_EL=0; MON=""; BAR=""; BAR_LABEL=""; BAR_TOTAL=0
 bg_run() { # bg_run <logname> <deadline_s> <shell cmd> -> rc; 124 = deadline hit (process left behind)
-    local f="$OUT/$1.txt" dl=$2 t0 now pid rc lastmon
+    # BAR=w|r (+ BAR_LABEL, BAR_TOTAL bytes): show a progress bar from the target's written/read sectors
+    local f="$OUT/$1.txt" dl=$2 t0 now pid rc lastmon fld="" f0="" cur
     shift 2
     echo "### $(date '+%F %T') :: $*" >>"$f"; S
+    case $BAR in w) fld=7 ;; r) fld=3 ;; esac
+    [ -n "$fld" ] && f0=$(blk_sectors "$NS" "$fld")
     t0=$(date +%s); lastmon=$t0; BG_EL=0
     bash -c "$*" >>"$f" 2>&1 &
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
         sleep 1
         now=$(date +%s); BG_EL=$(( now - t0 ))
+        if [ -n "$f0" ] && [ $(( BG_EL % 5 )) -eq 0 ]; then
+            cur=$(blk_sectors "$NS" "$fld")
+            [ -n "$cur" ] && progress "$BAR_LABEL" $(( (cur - f0) * 512 )) "$BAR_TOTAL" 0 "$BG_EL" GB
+        fi
         if [ -n "$MON" ] && [ $(( now - lastmon )) -ge 600 ]; then
             lastmon=$now; step "  ..${BG_EL}s $(mon_line)"
         fi
@@ -204,6 +212,7 @@ bg_run() { # bg_run <logname> <deadline_s> <shell cmd> -> rc; 124 = deadline hit
         fi
     done
     wait "$pid"; rc=$?
+    prog_end
     BG_EL=$(( $(date +%s) - t0 ))
     { echo "### exit=$rc after ${BG_EL}s"; echo; } >>"$f"; S
     return $rc
@@ -262,10 +271,15 @@ fullverify() { # whole-disk write of a unique AES-CTR stream, then read back and
     fi
     gen="head -c $(( mib * 1048576 )) /dev/zero | openssl enc -aes-128-ctr -nosalt -K $AESK -iv $AESIV"
     step "full-disk write: $mib MiB of unique pattern (cap 5 h)"
-    MON=1; bg_run 40_fullverify 18000 "set -o pipefail; $gen | dd of=$NS bs=1M count=$mib iflag=fullblock oflag=direct status=none"; rc=$?; MON=""
+    BAR_TOTAL=$(( mib * 1048576 ))
+    MON=1; BAR=w; BAR_LABEL="Write 1/2"
+    bg_run 40_fullverify 18000 "set -o pipefail; $gen | dd of=$NS bs=1M count=$mib iflag=fullblock oflag=direct status=none"; rc=$?
+    MON=""; BAR=""
     if [ $rc -ne 0 ]; then step "full write FAILED rc=$rc after ${BG_EL}s"; return $rc; fi
     step "full write OK in ${BG_EL}s (~$(( mib / (BG_EL > 0 ? BG_EL : 1) )) MiB/s); verifying"
-    MON=1; bg_run 40_fullverify 7200 "cmp <($gen) <(dd if=$NS bs=1M count=$mib iflag=direct status=none)"; rc=$?; MON=""
+    MON=1; BAR=r; BAR_LABEL="Verify 2/2"
+    bg_run 40_fullverify 7200 "cmp <($gen) <(dd if=$NS bs=1M count=$mib iflag=direct status=none)"; rc=$?
+    MON=""; BAR=""
     if [ $rc -ne 0 ]; then step "full verify FAILED rc=$rc after ${BG_EL}s"; return $rc; fi
     step "full verify OK in ${BG_EL}s"
     return 0
@@ -293,12 +307,13 @@ poll_sanitize() { # poll_sanitize <cap_s> -> 0 completed OK, 1 failed/not starte
         fi
         alive || { SAN_RES="controller died during sanitize after ${el}s"; return 2; }
         [ $el -ge "$cap" ] && { SAN_RES="still running at cap ${cap}s (sstat=${st:-?})"; return 3; }
+        progress "Erase" "${pr:-0}" 65535 0 "$el"
         if [ $(( el - lastlog )) -ge 60 ]; then lastlog=$el; step "  sanitize running ${el}s, progress $(( ${pr:-0} * 100 / 65535 ))%"; fi
     done
 }
-VERDICT=""; CW0=""; SAN="not run"; FMT=""; L1="not run"; L2="not run"; FULL="not run"; HMB1="-"; HMB2="-"
+VERDICT=""; CW0=""; BK="see stage 1"; SAN="not run"; FMT=""; L1="not run"; L2="not run"; FULL="not run"; HMB1="-"; HMB2="-"
 finish() { # finish <state to save, or empty to keep>
-    local cwf
+    local cwf gb
     [ -n "$1" ] && { echo "$1 $TARGET_SN" > "$STATEF"; S; }
     step "final logs"
     if alive; then
@@ -317,6 +332,7 @@ finish() { # finish <state to save, or empty to keep>
         echo "drive            : $MN sn=$SN fw=$FR ($CTRL, $NS)"
         echo "kernel           : $(uname -r) | $(cat /proc/cmdline)"
         echo "cw at start      : ${CW0:-?} ($(cw_text "$CW0"))"
+        echo "backup           : $BK"
         echo "sanitize         : $SAN"
         echo "format           : ${FMT:-not run}"
         echo "ladder #1        : $L1  [HMB $HMB1]"
@@ -330,9 +346,38 @@ finish() { # finish <state to save, or empty to keep>
         echo "== dmesg nvme"; dmesg -T | grep -iE 'nvme|aspm' | tail -n 40
         echo; echo "== progress"; cat "$PROG"
     } >"$OUT/00_SUMMARY.txt" 2>&1
+    # Public report: key facts only; every serial number masked by write_report.
+    gb=$(( $(cat "$SYSB/size" 2>/dev/null || echo 0) * 512 / 1000000000 ))
+    {
+        echo "### ally-ssd-revive revive report - stage $STAGE"
+        echo
+        echo "- toolkit: $TOOLKIT_VERSION"
+        echo "- device: $(device_line)"
+        echo "- SSD: $MN, firmware $FR, $gb GB, serial $SN"
+        echo "- kernel: $(uname -r)"
+        echo
+        echo '```text'
+        sed -n '/^cw at start/,/^VERDICT/p' "$OUT/00_SUMMARY.txt"
+        echo '```'
+        if alive; then
+            echo
+            echo "**SMART at the end**"
+            echo '```text'
+            smart_key "$CTRL"
+            echo '```'
+        fi
+        echo
+        echo "_Serial numbers are masked. Report form: ${REPORT_URL}_"
+    } | write_report "$OUT/REPORT_public.md"
     S
-    say "$VERDICT"
-    say "Logs: $LOG_LABEL/$(basename "$OUT")/00_SUMMARY.txt. Powering off in 20 s."
+    case $VERDICT in
+        ALIVE*|"STAGE 1 done"*) ok "$VERDICT" ;;
+        "WORKS ONLY"*)          warn "$VERDICT" ;;
+        *)                      bad "$VERDICT" ;;
+    esac
+    echo "Logs: $LOG_LABEL/$(basename "$OUT")/00_SUMMARY.txt"
+    echo "Report for GitHub (serials hidden): $LOG_LABEL/$(basename "$OUT")/REPORT_public.md"
+    echo "Powering off in 20 s. When the screen goes dark you can unplug the stick."
     pause 20
     poweroff_now
 }
@@ -361,7 +406,23 @@ start_common() {
 if [ "$STAGE" = "1" ]; then
     step "ally-ssd-revive $TOOLKIT_VERSION - STAGE 1/2: sanitize block erase (target sn $TARGET_SN, model match '$MODEL_MATCH')"
     start_common
-    say "Sanitizing $MN (block erase)..."
+    # Optional backup: if a USB drive labelled ALLYBACKUP is connected, nothing is erased
+    # until the whole SSD has been copied to it (resumes at the next boot if interrupted).
+    if backup_mount; then
+        step "backup drive $BK_LABEL mounted ($BK_FS, $(( $(bk_free) / 1000000000 )) GB free)"
+        warn "Copying the SSD to $BK_LABEL before erasing it. Can take 1-3 hours."
+        backup_ns "$NS" "$OUT/03_backup.txt"; brc=$?
+        step "backup: rc=$brc $BK_RES"
+        [ $brc -eq 0 ] || abort "backup to $BK_LABEL not complete: $BK_RES. NOTHING WAS ERASED. Boot again to continue, or disconnect $BK_LABEL to erase without a backup."
+        BK="$BK_RES"
+        backup_umount
+    elif [ -n "$BK_NOTE" ]; then
+        abort "$BK_NOTE. NOTHING WAS ERASED. Fix it, or disconnect $BK_LABEL to erase without a backup."
+    else
+        BK="none (no $BK_LABEL drive connected)"
+    fi
+    step "backup: $BK"
+    warn "Erasing $MN (sanitize block erase)..."
     if sanitize_start; then
         SAN="started"
     else

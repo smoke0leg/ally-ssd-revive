@@ -11,10 +11,11 @@ if ! . "$TK/common.sh"; then
     exit 1
 fi
 
+ui_init
 say "Ally SSD Revive $TOOLKIT_VERSION"
 
 if ! mount_logs; then
-    say "ERROR: no writable USB partition for logs (label $LOG_LABEL). Nothing was done."
+    bad "ERROR: no writable USB partition for logs (label $LOG_LABEL). Nothing was done."
     pause 120
     poweroff_now
 fi
@@ -33,6 +34,6 @@ case "$MODE" in
     diag)   exec bash "$TK/diag.sh" ;;
     revive) exec bash "$TK/revive.sh" ;;
     off)    say "Toolkit disabled (MODE=off). This is a plain SystemRescue shell."; exit 0 ;;
-    *)      say "Unknown MODE='$MODE' in $SRC - running read-only diagnostics instead."
+    *)      warn "Unknown MODE='$MODE' in $SRC - running read-only diagnostics instead."
             exec bash "$TK/diag.sh" ;;
 esac

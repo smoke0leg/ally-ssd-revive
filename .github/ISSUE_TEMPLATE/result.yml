@@ -6,7 +6,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting back! Please **remove the SSD serial number** (`sn=...`) from anything you paste if you want to keep it private.
+        Thanks for reporting back! The easiest way: paste `REPORT_public.md` from `ALLYLOGS\revive_N\` (and `diag_N\`) into the boxes below. Its serial numbers are already masked.
+        If you paste `00_SUMMARY.txt` instead, **remove the SSD serial number** (`sn=...`) if you want to keep it private.
   - type: input
     id: device
     attributes:
@@ -45,8 +46,7 @@ body:
   - type: textarea
     id: summary
     attributes:
-      label: revive_N/00_SUMMARY.txt (serial removed)
-      render: text
+      label: revive_N/REPORT_public.md (or 00_SUMMARY.txt with the serial removed)
   - type: textarea
     id: after
     attributes:

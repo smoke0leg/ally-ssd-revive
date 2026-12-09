@@ -1,7 +1,23 @@
 # Changelog
 
-## Unreleased
+## v1.1.0 - 2026-12-09
 
+No PC, no data loss, readable screen.
+
+- **Backup with nothing to set up.** Connect a USB drive labelled `ALLYBACKUP` (exFAT, bigger than the SSD) and the read-only SSD is copied to `ALLYBACKUP\ally-ssd-backup\<model>_<serial>\disk.vhd` with `ddrescue`.
+  - The copy is a raw image plus a VHD footer, so Windows opens it with a double-click, and BitLocker asks for the recovery key.
+  - An interrupted copy resumes at the next boot, and a finished copy is reused.
+  - With the drive connected, revive never erases before the copy is complete. If the drive is too small, read-only or FAT32, revive stops with nothing erased.
+  - Without the drive, nothing changes.
+- **Arm the revive without a PC.** Diagnostics write `ally-ssd.conf.revive` for the read-only SSD (MODE=revive, TARGET_SN filled in, model guard kept). Delete `ally-ssd.conf` and rename that file, which a phone can do over USB-C.
+- **Readable screen.** The console uses a large font, shows coloured status lines, and has no screen blanking (`consoleblank=0`). Full read, backup, erase, full-disk write and verify show a progress bar with the time left.
+- **Public report.** `REPORT_public.md` in every `diag_N` and `revive_N` holds the device, SSD model and firmware, SMART key fields, the read test, the backup and the verdict. All NVMe and machine serial numbers are masked (`S7********56`).
+- CI: the e2e test now has eight scenarios. They cover:
+  - a target that reports read-only;
+  - a real exFAT backup drive (the VHD must match the target byte for byte, with a footer cross-checked against `qemu-img`);
+  - a too-small backup drive, which must stop the revive before the erase;
+  - the generated config, renamed the way a user would;
+  - no serials in the public reports.
 - Donations: Sponsor button (`.github/FUNDING.yml`) with a PayPal link, a badge and a "Support the project" section in both READMEs.
 
 ## v1.0.0 - 2026-12-08
