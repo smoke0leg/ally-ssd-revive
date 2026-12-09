@@ -69,7 +69,7 @@ getlogs() { rm -rf "$T/logs-$PHASE"; mkdir -p "$T/logs-$PHASE"; mcopy -s -n -i "
 boot() { # boot <phase> <timeout_s>   (uses TGT_OPT and BKP)
     PHASE=$1
     local bk=()
-    [ -n "$BKP" ] && bk=(-drive "if=none,id=bkp,format=raw,file=$BKP" -device usb-storage,bus=xhci.0,drive=bkp)
+    [ -n "$BKP" ] && bk=(-drive "if=none,id=bkp,format=raw,file=$BKP" -device "usb-storage,bus=xhci.0,drive=bkp")
     echo "==> [$PHASE] booting (timeout $2 s)${TGT_OPT:+ target$TGT_OPT}${BKP:+ backup=${BKP##*/}}"
     cp "$OVMF_VARS" "$T/vars.fd"
     local t0=$SECONDS
