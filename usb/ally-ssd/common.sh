@@ -169,7 +169,8 @@ blk_sectors() { awk -v f="$2" '{print $f}' "/sys/block/${1##*/}/stat" 2>/dev/nul
 # Secure Boot state from the UEFI variable (attributes: 4 bytes, then the value) and kernel lockdown
 sb_state() {
     local f=/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c v
-    [ -r "$f" ] || { echo "unknown (no EFI variable)"; return 0; }
+    [ -d /sys/firmware/efi ] || { echo "disabled (legacy BIOS boot)"; return 0; }
+    [ -r "$f" ] || { echo "disabled (firmware has no SecureBoot variable)"; return 0; }
     v=$(od -An -t u1 -j 4 -N 1 "$f" 2>/dev/null | tr -d ' ')
     case $v in 1) echo enabled ;; 0) echo disabled ;; *) echo "unknown ($v)" ;; esac
 }
