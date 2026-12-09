@@ -80,13 +80,13 @@ boot() { # boot <phase> <timeout_s>   (uses TGT_OPT, BKP and KEYS)
     echo "==> [$PHASE] booting (timeout $2 s)${TGT_OPT:+ target$TGT_OPT}${BKP:+ backup=${BKP##*/}}${KEYS[*]:+ keys: ${KEYS[*]}}"
     cp "$OVMF_VARS" "$T/vars.fd"
     local t0=$SECONDS
-    timeout "$2" qemu-system-x86_64 "${ACCEL[@]}" -smp 4 -m 6144 "${kb[@]}" \
+    timeout "$2" qemu-system-x86_64 "${ACCEL[@]}" -smp 4 -m 6144 \
         -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
         -drive if=pflash,format=raw,file="$T/vars.fd" \
         -device qemu-xhci,id=xhci \
         -drive if=none,id=usb,format=raw,file="$T/usb.img" \
         -device usb-storage,bus=xhci.0,drive=usb,bootindex=1 \
-        "${bk[@]}" \
+        "${bk[@]}" "${kb[@]}" \
         -drive if=none,id=decoy,format=raw,file="$T/decoy.img" \
         -device nvme,serial=$DECOY_SN,drive=decoy \
         -drive if=none,id=target,format=raw,file="$T/target.img" \
