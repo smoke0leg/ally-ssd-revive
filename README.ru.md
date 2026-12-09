@@ -238,7 +238,7 @@ flowchart TD
 <details>
 <summary><b>Нужно ли выключать Secure Boot?</b></summary>
 
-Обычно нет. Образ — небольшая система Debian 13 с подписанной цепочкой загрузки: `shim` подписан Microsoft, GRUB и ядро Linux подписаны Debian. Прошивка, которая доверяет стороннему центру сертификации Microsoft (Microsoft 3rd-party UEFI CA), загружает флешку с включённым Secure Boot. Ядро при этом работает в режиме lockdown, инструменту это не мешает. Такая загрузка не трогает и BitLocker: Windows потом не спросит ключ восстановления.
+Обычно нет: ROG Xbox Ally X загружает флешку с включённым Secure Boot. Образ — небольшая система Debian 13 с подписанной цепочкой загрузки: `shim` подписан Microsoft, GRUB и ядро Linux подписаны Debian. Прошивка, которая доверяет стороннему центру сертификации Microsoft (Microsoft 3rd-party UEFI CA), загружает флешку с включённым Secure Boot. Ядро при этом работает в режиме lockdown, инструменту это не мешает. Такая загрузка не трогает и BitLocker: Windows потом не спросит ключ восстановления.
 
 Если прошивка всё равно не пускает флешку, поищите опцию вроде *Allow Microsoft 3rd Party UEFI CA* или выключите Secure Boot. Если Windows на диске зашифрована (BitLocker или «Шифрование устройства»), сначала приостановите шифрование в PowerShell от администратора: `Suspend-BitLocker -MountPoint "C:" -RebootCount 0`, а потом верните: `Resume-BitLocker -MountPoint "C:"`. Другой вариант — включить Secure Boot обратно до следующего запуска Windows. Иначе Windows попросит [ключ восстановления](https://account.microsoft.com/devices/recoverykey).
 </details>

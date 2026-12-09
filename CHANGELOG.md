@@ -2,13 +2,15 @@
 
 ## v1.3.0 - unreleased
 
-Boots with Secure Boot on.
+Boots with Secure Boot on. Tested on a ROG Xbox Ally X with Secure Boot on: the stick boots and runs the diagnostics, and the button test sees the d-pad, A/B and the volume buttons.
 
 - **New base: a minimal Debian 13 live system instead of SystemRescue.** The image shrank from 1.4 GB to about 600 MB; a 1 GB stick is enough. The boot chain is signed: shim by Microsoft, GRUB and the kernel by Debian. Firmware that trusts Microsoft's third-party UEFI CA boots the stick with Secure Boot on. You no longer have to change BIOS settings, and BitLocker does not ask for the recovery key afterwards.
 - The kernel runs in lockdown mode under Secure Boot. Everything the toolkit does (NVMe admin commands, sanitize, ddrescue, sysfs) works the same. The diagnostics log the Secure Boot and lockdown state.
 - **Kernel 7.3 and AMD GPU firmware from trixie-backports**, so recent handhelds get a working screen.
 - **NVMe is invisible while booting.** The NVMe driver is not in the initramfs, so no NVMe partition is probed or mounted while the system looks for the stick. The toolkit loads the driver itself, as before.
 - Boot menu: new **UEFI firmware settings** entry.
+- The menu after diagnostics logs every button press it receives to `diag_N\20_menu.txt`.
+- Wi-Fi and Bluetooth drivers are not loaded. The image has no firmware for them, and on the Ally X the MediaTek MT7922 Bluetooth was reset hundreds of times.
 - The build checks every signature (`sbverify`), every command the scripts use, and the initramfs contents. `live/packages.txt` on the stick lists every package and version.
 - CI boots the image with **Secure Boot on** (OVMF with Microsoft's keys enrolled) in every scenario except the button test, which runs with it off.
 - A hand-made SystemRescue stick (FAQ) still works: the scripts find their files on either system.

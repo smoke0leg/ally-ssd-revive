@@ -229,7 +229,7 @@ After sanitize the controller should come back from a **real power-off**, not a 
 <details>
 <summary><b>Do I need to turn Secure Boot off?</b></summary>
 
-Normally not. The image is a small Debian 13 system with a signed boot chain: `shim` signed by Microsoft, then GRUB and the Linux kernel signed by Debian. Firmware that trusts Microsoft's third-party UEFI CA boots it with Secure Boot on, and the kernel then runs in lockdown mode, which the toolkit doesn't mind. Booting the stick this way also leaves BitLocker alone: Windows won't ask for the recovery key afterwards.
+Normally not; the ROG Xbox Ally X boots it with Secure Boot on. The image is a small Debian 13 system with a signed boot chain: `shim` signed by Microsoft, then GRUB and the Linux kernel signed by Debian. Firmware that trusts Microsoft's third-party UEFI CA boots it with Secure Boot on, and the kernel then runs in lockdown mode, which the toolkit doesn't mind. Booting the stick this way also leaves BitLocker alone: Windows won't ask for the recovery key afterwards.
 
 If your firmware still refuses the stick, look for an option such as *Allow Microsoft 3rd Party UEFI CA*, or turn Secure Boot off. If Windows on the drive uses BitLocker or device encryption, either suspend it first in an admin PowerShell (`Suspend-BitLocker -MountPoint "C:" -RebootCount 0`, later `Resume-BitLocker -MountPoint "C:"`), or turn Secure Boot back on before Windows starts again. Otherwise Windows asks for the [recovery key](https://account.microsoft.com/devices/recoverykey).
 </details>

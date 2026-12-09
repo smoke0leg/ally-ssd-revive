@@ -329,7 +329,7 @@ if ! command -v python3 >/dev/null || [ ! -f "$MENU" ]; then
     step "no python3/menu.py - plain summary"; plain_end; poweroff_now
 fi
 while :; do
-    args=(--title "ALLY SSD REVIVE $TOOLKIT_VERSION - diagnostics done" --summary "$OUT/00_SUMMARY.txt" --timeout "$MENU_TIMEOUT")
+    args=(--title "ALLY SSD REVIVE $TOOLKIT_VERSION - diagnostics done" --summary "$OUT/00_SUMMARY.txt" --timeout "$MENU_TIMEOUT" --log "$OUT/20_menu.txt")
     for c in $CTRLS; do
         cw=$(cw_of "$c")
         args+=(--info "$( [ -n "$cw" ] && [ $(( cw & 8 )) -ne 0 ] && printf '~' )$(basename "$c"): $(idf "$c" mn)  sn $(mask_sn "$(idf "$c" sn)")  - $(cw_text "$cw")")

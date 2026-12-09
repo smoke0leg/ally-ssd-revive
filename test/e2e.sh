@@ -153,7 +153,12 @@ grep -q "menu: rc=10" "$P" || fail "Power off was not chosen in the menu: $(grep
 grep -q "menu: rc=12" "$P" && fail "erase chosen in A"
 grep -q "Revive not offered: model not tested" "$T/serial-A.log" || fail "untested model offered for revive"
 grep -q "ERASE + REVIVE" "$T/serial-A.log" && fail "erase item shown for an untested model"
-echo "    menu: Copy -> already complete, summary viewer, Power off"
+M="$L/diag_1/20_menu.txt"
+for want in "input devices: .*QEMU QEMU USB Keyboard" "KEY_ENTER 1 -> ok" "KEY_DOWN 1 -> down" "selected 11:Copy" \
+            "menu end: exit code 11" "selected 10:Power off" "menu end: exit code 10"; do
+    grep -q "$want" "$M" || fail "menu log $M lacks '$want': $(cat "$M" 2>&1)"
+done
+echo "    menu: Copy -> already complete, summary viewer, Power off (all presses in 20_menu.txt)"
 S="$L/diag_1/00_SUMMARY.txt"
 [ -f "$S" ] || fail "no diag summary"
 grep -q "sn=$TARGET_SN" "$S" || fail "target missing from diag summary"

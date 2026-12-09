@@ -7,6 +7,7 @@ ally-ssd.conf.revive   written by diag when it finds a read-only SSD: the same s
                        and rename this file to ally-ssd.conf (a phone with USB-C can do it).
                        The menu on the screen after diagnostics does the same with a 3 s hold of A.
 diag_N\                logs of read-only diagnostics run number N. Start with 00_SUMMARY.txt.
+                       20_menu.txt shows every button press the menu at the end received.
 revive_N\              logs of revive run number N. The VERDICT line is in 00_SUMMARY.txt.
 REPORT_public.md       (inside diag_N\ and revive_N\) short report with serial numbers masked,
                        ready to paste into a GitHub result report.

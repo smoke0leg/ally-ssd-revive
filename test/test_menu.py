@@ -47,10 +47,10 @@ def release(code):
     return [(KEY, code, 0)]
 
 
-def run_menu(script, timeout=3.0, items=('11:Copy', '12:!ERASE', '0:Summary', '10:Power off'), summary=''):
+def run_menu(script, timeout=3.0, items=('11:Copy', '12:!ERASE', '0:Summary', '10:Power off'), summary='', log=''):
     FakeInputs.script = script
     args = argparse.Namespace(title='T', info=['~info', '+ok', '!bad'], item=list(items),
-                              confirm=['!ALL DATA WILL BE ERASED'], summary=summary, timeout=timeout)
+                              confirm=['!ALL DATA WILL BE ERASED'], summary=summary, timeout=timeout, log=log)
     out, sys.stdout = sys.stdout, io.StringIO()
     try:
         rc = menu.main_menu(args)
@@ -118,6 +118,20 @@ rc, screen = run_menu([(0.2, press(KEY_VOLDOWN)), (0.3, press(KEY_VOLDOWN)), (0.
 check('summary then back then Power off', rc, 10)
 check('summary text shown', 'summary line 0' in screen and '[menu: summary]' in screen, True)
 os.unlink(f.name)
+
+# menu log (what the ROG Xbox Ally X gamepad sends: d-pad as a hat, View as BTN_Y/WEST)
+with tempfile.TemporaryDirectory() as d:
+    p = os.path.join(d, '20_menu.txt')
+    rc, _ = run_menu([(0.2, [(ABS, menu.ABS_HAT0Y, 1)]), (0.3, [(ABS, menu.ABS_HAT0Y, 0)]),
+                      (0.4, press(0x134)), (0.5, press(BTN_A)), (0.6, release(BTN_A)),
+                      (0.9, press(BTN_A))], timeout=5.0, log=p)
+    check('menu log run -> 12', rc, 12)
+    log = open(p).read()
+    for want in ('input devices: Fake Gamepad', 'ABS_HAT0Y 1 -> down', 'ABS_HAT0Y 0 -> -', 'BTN_Y/WEST 1 -> -',
+                 'selected 12:!ERASE', 'confirmation: held', 'menu end: exit code 12'):
+        check('menu log has ' + want, want in log, True)
+    rc, _ = run_menu([], timeout=0.5, log=p)
+    check('menu log records a timeout', 'menu end: exit code 13' in open(p).read(), True)
 
 # button test log
 with tempfile.TemporaryDirectory() as d:

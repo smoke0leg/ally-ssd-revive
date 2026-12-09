@@ -6,7 +6,7 @@ gamepad (d-pad + A/B), the volume buttons or a keyboard, with no driver setup. D
 in later are picked up too. Output is plain ANSI on stdout (the console). Standard library only.
 
   menu.py main --title T [--info LINE]... --item CODE:LABEL... [--confirm LINE]...
-               [--summary FILE] [--timeout S]
+               [--summary FILE] [--timeout S] [--log FILE]
       -> exit code = CODE of the chosen item (an item whose label starts with "!" needs a
          3-second hold of A / Enter on a confirmation screen); 13 = timeout, 3 = error.
          CODE 0 = show the summary file (handled here).
@@ -41,7 +41,8 @@ NAMES = {
     1: 'KEY_ESC', 14: 'KEY_BACKSPACE', 28: 'KEY_ENTER', 57: 'KEY_SPACE', 96: 'KEY_KPENTER',
     103: 'KEY_UP', 105: 'KEY_LEFT', 106: 'KEY_RIGHT', 108: 'KEY_DOWN', 113: 'KEY_MUTE',
     114: 'KEY_VOLUMEDOWN', 115: 'KEY_VOLUMEUP', 116: 'KEY_POWER', 125: 'KEY_LEFTMETA',
-    0x130: 'BTN_A/SOUTH', 0x131: 'BTN_B/EAST', 0x133: 'BTN_X/NORTH', 0x134: 'BTN_Y/WEST',
+    0x130: 'BTN_A/SOUTH', 0x131: 'BTN_B/EAST', 0x132: 'BTN_C', 0x133: 'BTN_X/NORTH', 0x134: 'BTN_Y/WEST',
+    0x135: 'BTN_Z',
     0x136: 'BTN_TL', 0x137: 'BTN_TR', 0x138: 'BTN_TL2', 0x139: 'BTN_TR2', 0x13a: 'BTN_SELECT',
     0x13b: 'BTN_START', 0x13c: 'BTN_MODE', 0x13d: 'BTN_THUMBL', 0x13e: 'BTN_THUMBR',
     0x220: 'BTN_DPAD_UP', 0x221: 'BTN_DPAD_DOWN', 0x222: 'BTN_DPAD_LEFT', 0x223: 'BTN_DPAD_RIGHT',
@@ -61,6 +62,10 @@ def action(etype, code, value):
     if etype == EV_ABS and code == ABS_HAT0Y and value != 0:
         return (UP if value < 0 else DOWN), 1
     return None, None
+
+
+def evname(etype, code):
+    return NAMES.get(code, 'KEY_%#x' % code) if etype == EV_KEY else ABS_NAMES.get(code, 'ABS_%#x' % code)
 
 
 def devname(path):
@@ -241,13 +246,27 @@ def main_menu(args):
         return EXIT_ERROR
     inp = Inputs()
     sel, last = 0, time.monotonic()
+    log, t0 = None, time.monotonic()
+    if getattr(args, 'log', ''):
+        try:
+            log = open(args.log, 'a', buffering=1)
+        except OSError:
+            log = None
+
+    def note(msg):                      # what the menu saw: answers "the buttons did nothing" reports
+        if log:
+            log.write('%8.1f  %s\n' % (time.monotonic() - t0, msg))
+
+    note('menu start; input devices: ' + ', '.join(sorted({n for _, n in inp.devs.values()})))
     sys.stdout.write('\x1b[?25l\x1b[2J')
+    rc = EXIT_ERROR
     try:
         while True:
             w, _ = size()
             left = args.timeout - (time.monotonic() - last)
             if left <= 0:
-                return EXIT_TIMEOUT
+                rc = EXIT_TIMEOUT
+                return rc
             view = [BOLD + args.title[:w - 1] + OFF, '']
             view += [paint(ln, w) for ln in args.info]
             view.append('')
@@ -263,8 +282,10 @@ def main_menu(args):
             view += ['', 'D-pad or volume buttons: move    A or Enter: select',
                      '[menu: main] powers off by itself in %s if nothing is pressed' % mmss(left)]
             draw(view)
-            for _, t, c, v in inp.read(0.5):
+            for name, t, c, v in inp.read(0.5):
                 a, val = action(t, c, v)
+                if t == EV_KEY or (t == EV_ABS and c in (ABS_HAT0X, ABS_HAT0Y)):
+                    note('%s / %s %d -> %s' % (name, evname(t, c), v, a if a and val else '-'))
                 if a is None or val == 0:
                     continue
                 last = time.monotonic()
@@ -274,15 +295,23 @@ def main_menu(args):
                     sel = (sel + 1) % len(items)
                 elif a == OK and val == 1:
                     code, label = items[sel]
+                    note('selected %d:%s' % (code, label))
                     if code == 0:
                         show_summary(inp, args.summary, min(args.timeout, 300))
                     elif label.startswith('!'):
-                        if confirm(inp, label[1:], args.confirm, min(args.timeout, 60)):
-                            return code
+                        held = confirm(inp, label[1:], args.confirm, min(args.timeout, 60))
+                        note('confirmation: ' + ('held for %g s' % HOLD_S if held else 'back / timeout'))
+                        if held:
+                            rc = code
+                            return rc
                     else:
-                        return code
+                        rc = code
+                        return rc
                     last = time.monotonic()
     finally:
+        note('menu end: exit code %d' % rc)
+        if log:
+            log.close()
         inp.close()
         sys.stdout.write(OFF + '\x1b[?25h\x1b[2J\x1b[H')
         sys.stdout.flush()
@@ -304,7 +333,7 @@ def input_test(args):
             for name, t, c, v in inp.read(0.2):
                 if t in (EV_SYN, EV_MSC):
                     continue
-                what = NAMES.get(c, 'KEY_%#x' % c) if t == EV_KEY else ABS_NAMES.get(c, 'ABS_%#x' % c)
+                what = evname(t, c)
                 log.write('%8.2f  %s  type=%d code=%#x value=%d %s\n' % (time.monotonic() - t0, name, t, c, v, what))
                 seen[(name, what)] = seen.get((name, what), 0) + 1
                 if t == EV_ABS and c not in (ABS_HAT0X, ABS_HAT0Y):
@@ -341,6 +370,7 @@ def main():
     m.add_argument('--confirm', action='append', default=[])
     m.add_argument('--summary', default='')
     m.add_argument('--timeout', type=float, default=600)
+    m.add_argument('--log', default='', help='append what the menu saw (devices, presses, result)')
     t = sub.add_parser('input-test')
     t.add_argument('--log', required=True)
     t.add_argument('--idle', type=float, default=30)
