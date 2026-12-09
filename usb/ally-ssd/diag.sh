@@ -204,6 +204,12 @@ for c in $CTRLS; do
 "
     fi
 done
+MM=$(cfg_get MODEL_MATCH); [ -z "$MM" ] && MM=MZVMA
+RO_OK=0                                   # does the read-only SSD pass the model guard?
+if [ "$RO_N" -eq 1 ]; then
+    [ "$MM" = ANY ] && RO_OK=1
+    case $RO_MN in *"$MM"*) RO_OK=1 ;; esac
+fi
 rm -f "$BASE/ally-ssd.conf.revive"
 if [ "$RO_N" -eq 1 ]; then
     {
@@ -214,18 +220,18 @@ if [ "$RO_N" -eq 1 ]; then
         echo "# A phone does it too: plug the stick into it over USB-C and use its Files app."
         echo "MODE=revive"
         echo "TARGET_SN=$RO_SN"
-        case $RO_MN in
-            *MZVMA*) echo "MODEL_MATCH=MZVMA" ;;
-            *) echo "# The model '$RO_MN' has not been tested with this toolkit (tested: MZVMA = Samsung BM9H1)."
-               echo "# The revive stops at the model check. To try anyway, change the next line to MODEL_MATCH=ANY"
-               echo "MODEL_MATCH=MZVMA" ;;
-        esac
+        if [ "$RO_OK" = 0 ]; then
+            echo "# The model '$RO_MN' has not been tested with this toolkit (tested: MZVMA = Samsung BM9H1)."
+            echo "# The revive stops at the model check. To try anyway, change the next line to MODEL_MATCH=ANY"
+        fi
+        echo "MODEL_MATCH=$MM"
     } >"$BASE/ally-ssd.conf.revive"
-    HINT+="  To try the revive (ERASES ALL DATA on this SSD): on the $LOG_LABEL partition delete
-  ally-ssd.conf and rename ally-ssd.conf.revive to ally-ssd.conf (a phone can do it), then boot twice.
+    HINT+="  To try the revive (ERASES ALL DATA on this SSD): choose it in the menu on the screen after
+  diagnostics, or on the $LOG_LABEL partition delete ally-ssd.conf and rename ally-ssd.conf.revive
+  to ally-ssd.conf (a phone can do it), then boot twice.
 "
-    case $RO_MN in *MZVMA*) ;; *) HINT+="  This model is not tested - see the note in ally-ssd.conf.revive.
-" ;; esac
+    [ "$RO_OK" = 0 ] && HINT+="  This model is not tested - see the note in ally-ssd.conf.revive.
+"
 elif [ "$RO_N" -gt 1 ]; then
     HINT+="  More than one SSD is read-only: set MODE=revive and TARGET_SN=<serial> in ally-ssd.conf by hand.
 "
@@ -289,12 +295,79 @@ No NVMe drive reports read-only mode (critical_warning bit 3). The revive is mea
 } | write_report "$OUT/REPORT_public.md"
 sync
 
-step "DONE - powering off"
-if [ "$RO_N" -gt 0 ]; then warn "DIAGNOSTICS DONE - READ-ONLY SSD FOUND. Logs: $LOG_LABEL/diag_$n/00_SUMMARY.txt"
-else ok "DIAGNOSTICS DONE. Logs: $LOG_LABEL/diag_$n/00_SUMMARY.txt"; fi
-printf '%s' "$TABLE"
-echo "$HINT"
-echo "Report for GitHub (serials hidden): $LOG_LABEL/diag_$n/REPORT_public.md"
-echo "Powering off in 60 s. When the screen goes dark you can unplug the stick."
-pause 60
+
+# ---------- 11. on-screen menu (gamepad / volume buttons / keyboard) ----------
+plain_end() {
+    if [ "$RO_N" -gt 0 ]; then warn "DIAGNOSTICS DONE - READ-ONLY SSD FOUND. Logs: $LOG_LABEL/diag_$n/00_SUMMARY.txt"
+    else ok "DIAGNOSTICS DONE. Logs: $LOG_LABEL/diag_$n/00_SUMMARY.txt"; fi
+    printf '%s' "$TABLE"
+    echo "$HINT"
+    echo "Report for GitHub (serials hidden): $LOG_LABEL/diag_$n/REPORT_public.md"
+    echo "Powering off in 60 s. When the screen goes dark you can unplug the stick."
+    pause 60
+}
+ro_ns() { local b; for b in $NSS; do [ "$(idf "$b" sn)" = "$RO_SN" ] && { echo "$b"; return 0; }; done; return 1; }
+menu_backup() {
+    local ns brc
+    if ! backup_mount; then
+        bad "${BK_NOTE:-No USB drive labelled $BK_LABEL found}. Connect it (exFAT, bigger than the SSD) and choose the copy again."
+        pause 10; return
+    fi
+    ns=$(ro_ns) || { bad "The read-only SSD is gone (sn $(mask_sn "$RO_SN"))."; pause 10; return; }
+    step "backup $ns to $BK_LABEL (from the menu)"
+    warn "Copying the read-only SSD to $BK_LABEL. Can take 1-3 hours. Do not unplug anything."
+    backup_ns "$ns" "$OUT/19_$(basename "$ns")_backup_menu.txt"; brc=$?
+    BKS[$RO_SN]=$BK_RES
+    step "backup $ns: rc=$brc $BK_RES"
+    if [ "$brc" -ne 0 ]; then bad "Copy not complete: $BK_RES"; pause 10; fi
+}
+MENU="$(dirname "$0")/menu.py"
+MENU_TIMEOUT=600; [ "$FAST" = 1 ] && MENU_TIMEOUT=25
+step "DONE - menu"
+if ! command -v python3 >/dev/null || [ ! -f "$MENU" ]; then
+    step "no python3/menu.py - plain summary"; plain_end; poweroff_now
+fi
+while :; do
+    args=(--title "ALLY SSD REVIVE $TOOLKIT_VERSION - diagnostics done" --summary "$OUT/00_SUMMARY.txt" --timeout "$MENU_TIMEOUT")
+    for c in $CTRLS; do
+        cw=$(cw_of "$c")
+        args+=(--info "$( [ -n "$cw" ] && [ $(( cw & 8 )) -ne 0 ] && printf '~' )$(basename "$c"): $(idf "$c" mn)  sn $(mask_sn "$(idf "$c" sn)")  - $(cw_text "$cw")")
+    done
+    args+=(--info "")
+    if [ "$RO_N" -eq 1 ]; then
+        args+=(--info "~The read-only SSD can still be read. The revive ERASES it.")
+        case ${BKS[$RO_SN]:-} in
+            complete*|already*) args+=(--info "+Backup on $BK_LABEL: ${BKS[$RO_SN]}") ;;
+            "") args+=(--info "~No backup. To keep your files: connect a USB drive labelled $BK_LABEL (exFAT, bigger than the SSD), then Copy.") ;;
+            *) args+=(--info "!Backup: ${BKS[$RO_SN]}") ;;
+        esac
+        args+=(--item "11:Copy the SSD to $BK_LABEL")
+        if [ "$RO_OK" = 1 ]; then
+            args+=(--item "12:!ERASE + REVIVE $RO_MN (sn $(mask_sn "$RO_SN"))"
+                   --confirm "!ALL DATA on $RO_MN (sn $(mask_sn "$RO_SN")) WILL BE ERASED."
+                   --confirm "Then: sanitize block erase, power-off, and on the next boot 2-6 h of write tests."
+                   --confirm "Keep the charger connected. Boot the stick again after it powers off.")
+            case ${BKS[$RO_SN]:-} in complete*|already*) ;; *) args+=(--confirm "!There is NO backup of this SSD.") ;; esac
+        else
+            args+=(--info "~Revive not offered: model not tested (MODEL_MATCH=$MM). See ally-ssd.conf.revive.")
+        fi
+    elif [ "$RO_N" -gt 1 ]; then
+        args+=(--info "~Several SSDs are read-only: arm the revive in ally-ssd.conf (TARGET_SN).")
+    else
+        args+=(--info "+No SSD is in read-only mode - the revive is not needed.")
+    fi
+    args+=(--item "0:Show the full summary" --item "10:Power off")
+    python3 "$MENU" main "${args[@]}"; rc=$?
+    step "menu: rc=$rc"
+    case $rc in
+        11) menu_backup ;;
+        12) cp "$BASE/ally-ssd.conf.revive" "$CFG" && sync
+            step "revive armed from the on-screen menu for sn $RO_SN (ally-ssd.conf now MODE=revive)"
+            exec bash "$(dirname "$0")/revive.sh" ;;
+        10|13) break ;;
+        *) step "menu failed - plain summary"; plain_end; break ;;
+    esac
+done
+ok "Powering off. When the screen goes dark you can unplug the stick."
+pause 3
 poweroff_now

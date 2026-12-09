@@ -6,16 +6,20 @@
 #   nvme "TESTSN01"   3 GiB target filled with random data, model "QEMU NVMe Ctrl"
 # and, in some boots, a USB backup drive labelled ALLYBACKUP (exFAT).
 #
-# Scenarios (each is a full boot that must power off by itself):
+# Scenarios (each is a full boot that must power off by itself). Keys for the on-screen menu are
+# pressed through QMP (test/qmp_keys.py) and reach the guest as keyboards, read by menu.py via evdev.
+#   K  MODE=inputtest, keys pressed                   -> every key in inputtest_1.txt, nothing written
 #   A  MODE=diag, target reports READ-ONLY, 4 GiB ALLYBACKUP connected
 #        -> summary + hint, ally-ssd.conf.revive for TESTSN01, target copied to ALLYBACKUP as a
-#           valid disk.vhd (decoy not copied), REPORT_public.md without serials, NVMe untouched
+#           valid disk.vhd (decoy not copied), REPORT_public.md without serials, NVMe untouched;
+#           menu: no erase item (model not MZVMA), Copy -> already complete, summary viewer, Power off
 #   B  ally-ssd.conf.revive renamed to ally-ssd.conf  -> aborted by MODEL_MATCH=MZVMA, nothing written
 #   C  MODE=revive, TARGET_SN empty                   -> refused, nothing written
 #   D  MODE=revive, unknown serial                    -> refused, nothing written
 #   E  right serial + model, 1 GiB ALLYBACKUP         -> backup impossible, aborted BEFORE the erase
-#   F  CRLF config, 4 GiB ALLYBACKUP from A           -> backup reused, stage 1 done
-#   G  (same config, next boot)                       -> stage 2: write tests, VERDICT ALIVE, report
+#   F  MODE=diag + MODEL_MATCH (CRLF config), menu: tap and B on the erase confirmation do nothing,
+#      a 3 s hold arms the revive -> stage 1 in the same boot, backup from A reused
+#   G  (armed config, next boot)                      -> stage 2: write tests, VERDICT ALIVE, report
 #   H  (same config, next boot)                       -> "already finished", nothing new
 # After every boot the decoy drive is checked bit-for-bit.
 #
@@ -31,6 +35,7 @@ PHASE=init
 L=""
 TGT_OPT=""     # extra -device nvme options for the target (e.g. a read-only critical warning)
 BKP=""         # backup drive image to connect, if any
+KEYS=()        # qmp_keys.py steps: press keys in the on-screen menu during the boot
 SUDO=""; [ "$(id -u)" = 0 ] || SUDO=sudo
 export MTOOLS_SKIP_CHECK=1
 
@@ -66,14 +71,16 @@ fail() {
 }
 setcfg() { printf '%s\n' "$@" > "$T/ally-ssd.conf"; mcopy -o -i "$U2" "$T/ally-ssd.conf" ::/ally-ssd.conf; }
 getlogs() { rm -rf "$T/logs-$PHASE"; mkdir -p "$T/logs-$PHASE"; mcopy -s -n -i "$U2" "::/*" "$T/logs-$PHASE/"; L="$T/logs-$PHASE"; }
-boot() { # boot <phase> <timeout_s>   (uses TGT_OPT and BKP)
+boot() { # boot <phase> <timeout_s>   (uses TGT_OPT, BKP and KEYS)
     PHASE=$1
-    local bk=()
+    local bk=() kb=() qpid rc
     [ -n "$BKP" ] && bk=(-drive "if=none,id=bkp,format=raw,file=$BKP" -device "usb-storage,bus=xhci.0,drive=bkp")
-    echo "==> [$PHASE] booting (timeout $2 s)${TGT_OPT:+ target$TGT_OPT}${BKP:+ backup=${BKP##*/}}"
+    rm -f "$T/qmp.sock" "$T/serial-$PHASE.log"
+    [ ${#KEYS[@]} -gt 0 ] && kb=(-qmp "unix:$T/qmp.sock,server=on,wait=off" -device usb-kbd,bus=xhci.0)
+    echo "==> [$PHASE] booting (timeout $2 s)${TGT_OPT:+ target$TGT_OPT}${BKP:+ backup=${BKP##*/}}${KEYS[*]:+ keys: ${KEYS[*]}}"
     cp "$OVMF_VARS" "$T/vars.fd"
     local t0=$SECONDS
-    timeout "$2" qemu-system-x86_64 "${ACCEL[@]}" -smp 4 -m 6144 \
+    timeout "$2" qemu-system-x86_64 "${ACCEL[@]}" -smp 4 -m 6144 "${kb[@]}" \
         -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
         -drive if=pflash,format=raw,file="$T/vars.fd" \
         -device qemu-xhci,id=xhci \
@@ -85,7 +92,16 @@ boot() { # boot <phase> <timeout_s>   (uses TGT_OPT and BKP)
         -drive if=none,id=target,format=raw,file="$T/target.img" \
         -device "nvme,serial=$TARGET_SN,drive=target$TGT_OPT" \
         -nic none -display none -no-reboot \
-        -serial file:"$T/serial-$PHASE.log" || fail "VM did not power off by itself (rc=$?)"
+        -serial file:"$T/serial-$PHASE.log" &
+    qpid=$!
+    if [ ${#KEYS[@]} -gt 0 ]; then
+        if ! python3 "$(dirname "$0")/qmp_keys.py" "$T/qmp.sock" "$T/serial-$PHASE.log" "${KEYS[@]}"; then
+            kill "$qpid" 2>/dev/null; wait "$qpid" 2>/dev/null
+            fail "menu driver failed"
+        fi
+    fi
+    rc=0; wait "$qpid" || rc=$?
+    [ "$rc" -eq 0 ] || fail "VM did not power off by itself (rc=$rc)"
     echo "    powered off after $(( SECONDS - t0 )) s"
     [ "$(sha256sum < "$T/decoy.img")" = "$DECOY_SUM" ] || fail "DECOY DRIVE WAS MODIFIED"
     echo "    decoy drive unchanged"
@@ -99,11 +115,35 @@ no_serials() { # no_serials <file>: public report exists, serials only in masked
     return 0
 }
 
-# ---------- A: diagnostics, read-only target, backup drive ----------
+# ---------- K: button test (keys pressed through QMP) ----------
+setcfg "MODE=inputtest"
+KEYS=("wait=[menu: inputtest]" tap=up tap=down tap=ret tap=esc)
+boot K 600
+KEYS=()
+K="$L/inputtest_1.txt"
+[ -f "$K" ] || fail "no button test log"
+for k in KEY_UP KEY_DOWN KEY_ENTER KEY_ESC "== /proc/bus/input/devices" "== summary"; do
+    grep -q "$k" "$K" || fail "button test log has no $k: $(tail -n 20 "$K")"
+done
+grep -q "Button test done" "$T/serial-K.log" || fail "button test did not finish"
+target_same || fail "button test wrote to the target"
+echo "    K ok: $(grep -c 'type=1 ' "$K") key events logged"
+
+# ---------- A: diagnostics, read-only target, backup drive, on-screen menu ----------
 setcfg "MODE=diag"
 TGT_OPT=",smart_critical_warning=8"; BKP="$T/backup.img"
+# menu items here (model not MZVMA -> no erase): Copy, Show summary, Power off
+KEYS=("wait=[menu: main]" tap=ret "wait=menu: rc=11" "wait=[menu: main]"
+      tap=down tap=ret "wait=[menu: summary]" tap=down tap=esc "wait=[menu: main]" tap=down tap=ret)
 boot A 1800
-TGT_OPT=""; BKP=""
+TGT_OPT=""; BKP=""; KEYS=()
+P="$L/diag_1/00_progress.txt"
+grep -q "backup /dev/nvme[0-9]n1: rc=0 already complete" "$P" || fail "Copy from the menu: $(grep 'backup' "$P")"
+grep -q "menu: rc=10" "$P" || fail "Power off was not chosen in the menu: $(grep 'menu' "$P")"
+grep -q "menu: rc=12" "$P" && fail "erase chosen in A"
+grep -q "Revive not offered: model not tested" "$T/serial-A.log" || fail "untested model offered for revive"
+grep -q "ERASE + REVIVE" "$T/serial-A.log" && fail "erase item shown for an untested model"
+echo "    menu: Copy -> already complete, summary viewer, Power off"
 S="$L/diag_1/00_SUMMARY.txt"
 [ -f "$S" ] || fail "no diag summary"
 grep -q "sn=$TARGET_SN" "$S" || fail "target missing from diag summary"
@@ -206,12 +246,21 @@ grep -q "ABORT: backup to ALLYBACKUP not complete: not enough space" "$L/revive_
 target_same || fail "E wrote to the target"
 echo "    E ok"
 
-# ---------- F: stage 1, backup from A reused ----------
-printf 'MODE=revive\r\nTARGET_SN="%s"   # CRLF + quotes + comment, like Windows Notepad\r\nMODEL_MATCH=QEMU\r\n' "$TARGET_SN" > "$T/ally-ssd.conf"
+# ---------- F: diag -> erase armed in the on-screen menu -> stage 1 in the same boot ----------
+printf 'MODE=diag\r\nMODEL_MATCH="QEMU"   # CRLF + quotes + comment, like Windows Notepad\r\n' > "$T/ally-ssd.conf"
 mcopy -o -i "$U2" "$T/ally-ssd.conf" ::/ally-ssd.conf
 TGT_OPT=",smart_critical_warning=8"; BKP="$T/backup.img"
-boot F 1200
-TGT_OPT=""; BKP=""
+# Copy, ERASE: a tap and B on the confirmation do nothing; a 3 s hold arms the revive
+KEYS=("wait=[menu: main]" tap=down tap=ret "wait=[menu: confirm]" tap=ret tap=esc "wait=[menu: main]"
+      tap=ret "wait=[menu: confirm]" hold=ret:3.6)
+boot F 2400
+TGT_OPT=""; BKP=""; KEYS=()
+P="$L/diag_2/00_progress.txt"
+[ "$(grep -c 'menu: rc=' "$P")" = 1 ] && grep -q "menu: rc=12" "$P" || fail "menu result: $(grep 'menu' "$P")"
+grep -q "revive armed from the on-screen menu for sn $TARGET_SN" "$P" || fail "revive not armed from the menu"
+mcopy -n -i "$U2" ::/ally-ssd.conf "$T/armed.conf"
+grep -qx 'MODE=revive' "$T/armed.conf" && grep -qx "TARGET_SN=$TARGET_SN" "$T/armed.conf" && grep -qx 'MODEL_MATCH=QEMU' "$T/armed.conf" \
+    || fail "armed ally-ssd.conf: $(cat "$T/armed.conf")"
 grep -q "backup: rc=0 already complete" "$L/revive_4/00_progress.txt" || fail "backup from A not reused"
 grep -q "STAGE 1 done" "$L/revive_4/00_SUMMARY.txt" || fail "stage 1 did not finish"
 [ "$(cat "$L/revive_state")" = "2 $TARGET_SN" ] || fail "bad state after stage 1: $(cat "$L/revive_state")"

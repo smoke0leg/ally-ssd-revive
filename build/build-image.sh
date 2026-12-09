@@ -52,7 +52,7 @@ log "SystemRescue $SR_VER, boot label $LABEL"
 # ---------- 3. toolkit ----------
 mkdir -p "$WORK/root/autorun" "$WORK/root/ally-ssd"
 cp usb/autorun/autorun "$WORK/root/autorun/autorun"
-cp usb/ally-ssd/*.sh usb/ally-ssd/ally-ssd.conf "$WORK/root/ally-ssd/"
+cp usb/ally-ssd/*.sh usb/ally-ssd/menu.py usb/ally-ssd/ally-ssd.conf "$WORK/root/ally-ssd/"
 sed -i "s/@VERSION@/$VERSION/" "$WORK/root/ally-ssd/common.sh"
 grep -q "TOOLKIT_VERSION=\"$VERSION\"" "$WORK/root/ally-ssd/common.sh"
 
@@ -78,6 +78,12 @@ cat > "$WORK/root/boot/grub/custom.cfg" <<EOF
 menuentry 'Ally SSD Revive - read-only diagnostics only (ignores ally-ssd.conf)' {
 	set gfxpayload=keep
 	linux /sysresccd/boot/x86_64/vmlinuz archisobasedir=sysresccd \$archiso_param iomem=relaxed $KPARAMS allyssd.mode=diag
+	initrd $INITRD
+}
+
+menuentry 'Ally SSD Revive - button test (1 min, writes nothing to any SSD)' {
+	set gfxpayload=keep
+	linux /sysresccd/boot/x86_64/vmlinuz archisobasedir=sysresccd \$archiso_param iomem=relaxed consoleblank=0 allyssd.mode=inputtest
 	initrd $INITRD
 }
 
@@ -122,6 +128,7 @@ dd if="$WORK/p2.img" of="$IMG" bs=1M seek=$(( 1 + P1_MIB )) conv=notrunc,sparse 
 
 # ---------- 7. self-check ----------
 mdir -i "$IMG@@$(( P1_START * 512 ))" ::/ally-ssd >/dev/null
+mdir -i "$IMG@@$(( P1_START * 512 ))" ::/ally-ssd/menu.py >/dev/null
 mdir -i "$IMG@@$(( P1_START * 512 ))" ::/EFI/boot/bootx64.efi >/dev/null
 mdir -i "$IMG@@$(( P2_START * 512 ))" ::/ally-ssd.conf >/dev/null
 sfdisk -l "$IMG"

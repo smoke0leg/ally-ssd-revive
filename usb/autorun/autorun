@@ -23,7 +23,7 @@ fi
 MODE=$(cmdline_get allyssd.mode | tr 'A-Z' 'a-z')
 SRC="boot menu"
 case "$MODE" in
-    diag|off) ;;
+    diag|off|inputtest) ;;
     "") MODE=$(cfg_get MODE | tr 'A-Z' 'a-z'); SRC="$CFG" ;;
     *) MODE=diag ;;
 esac
@@ -34,6 +34,14 @@ case "$MODE" in
     diag)   exec bash "$TK/diag.sh" ;;
     revive) exec bash "$TK/revive.sh" ;;
     off)    say "Toolkit disabled (MODE=off). This is a plain SystemRescue shell."; exit 0 ;;
+    inputtest)                                  # button test: logs every input event, writes nothing to any SSD
+            n=1; while [ -e "$BASE/inputtest_$n.txt" ]; do n=$((n+1)); done
+            idle=30; [ "$FAST" = 1 ] && idle=8
+            python3 "$TK/menu.py" input-test --log "$BASE/inputtest_$n.txt" --idle "$idle" \
+                || bad "Button test failed to start (python3 missing?). Nothing was written to any SSD."
+            ok "Button test done. Log: $LOG_LABEL/inputtest_$n.txt. Powering off."
+            pause 5
+            poweroff_now ;;
     *)      warn "Unknown MODE='$MODE' in $SRC - running read-only diagnostics instead."
             exec bash "$TK/diag.sh" ;;
 esac
