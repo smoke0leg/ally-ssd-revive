@@ -146,9 +146,24 @@ a, b = foot(sys.argv[1]), foot(sys.argv[2])
 assert a[:8] == b'conectix', a[:8]
 s = sum(a[:64]) + sum(a[68:])
 assert struct.unpack('>I', a[64:68])[0] == (~s) & 0xffffffff, 'checksum'
-for lo, hi, name in ((8, 24, 'features/version/data offset'), (40, 64, 'sizes/geometry/disk type')):
+# qemu-img with force_size writes the maximum CHS (65535/16/255); disk.vhd uses the VHD spec formula
+# (identical for disks over 127 GB). Everything else must match qemu-img's own fixed VHD.
+for lo, hi, name in ((8, 24, 'features/version/data offset'), (40, 56, 'sizes'), (60, 64, 'disk type')):
     assert a[lo:hi] == b[lo:hi], (name, a[lo:hi].hex(), b[lo:hi].hex())
-print('    VHD footer matches qemu-img (geometry', struct.unpack('>HBB', a[56:60]), ')')
+def chs(size):
+    t = min(size // 512, 65535 * 16 * 255)
+    if t >= 65535 * 16 * 63:
+        spt, hd = 255, 16; cth = t // spt
+    else:
+        spt = 17; cth = t // spt; hd = max(4, (cth + 1023) // 1024)
+        if cth >= hd * 1024 or hd > 16:
+            spt, hd = 31, 16; cth = t // spt
+        if cth >= hd * 1024:
+            spt, hd = 63, 16; cth = t // spt
+    return cth // hd, hd, spt
+geo = struct.unpack('>HBB', a[56:60])
+assert geo == chs(struct.unpack('>Q', a[48:56])[0]), ('geometry', geo)
+print('    VHD footer OK: matches qemu-img, checksum valid, geometry', geo)
 EOF
 $SUDO umount "$T/bk"
 echo "    A ok"
