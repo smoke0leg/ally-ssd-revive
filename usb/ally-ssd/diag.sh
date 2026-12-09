@@ -361,9 +361,12 @@ while :; do
     step "menu: rc=$rc"
     case $rc in
         11) menu_backup ;;
-        12) cp "$BASE/ally-ssd.conf.revive" "$CFG" && sync
-            step "revive armed from the on-screen menu for sn $RO_SN (ally-ssd.conf now MODE=revive)"
-            exec bash "$(dirname "$0")/revive.sh" ;;
+        12) if cp "$BASE/ally-ssd.conf.revive" "$CFG" && sync; then
+                step "revive armed from the on-screen menu for sn $RO_SN (ally-ssd.conf now MODE=revive)"
+                exec bash "$(dirname "$0")/revive.sh"
+            fi
+            bad "Cannot write $CFG - the revive was NOT started. Nothing was erased."
+            pause 10 ;;
         10|13) break ;;
         *) step "menu failed - plain summary"; plain_end; break ;;
     esac
