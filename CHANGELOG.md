@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.2.0 - unreleased
+
+A menu on the screen, so nothing has to be renamed.
+
+- **On-screen menu after diagnostics.** It is driven by the Ally's d-pad and A/B, by the volume buttons, or by any USB keyboard, read directly from the input devices.
+  - **Copy the SSD to ALLYBACKUP**: copies the read-only SSD, for example when the backup drive was connected late.
+  - **ERASE + REVIVE**: arms the revive and starts stage 1 in the same session, without a second device. It needs a 3-second hold of A on a confirmation screen that names the drive (with the serial masked) and warns when there is no backup. It is offered only for a single read-only SSD whose model passes `MODEL_MATCH`.
+  - **Show the full summary**, and **Power off**, which also happens after 10 minutes without input.
+  - If python3 or the menu is missing, the old end screen is shown.
+- **Button test** boot entry: shows and logs every button press to `ALLYLOGS\inputtest_N.txt`, and writes nothing to any SSD. Use it if the menu does not respond to your buttons.
+- Renaming `ally-ssd.conf.revive` still works, for anyone who prefers it or when the buttons don't respond.
+- CI:
+  - unit tests for the menu with scripted gamepad events: hold vs. tap, B, timeout, summary viewer;
+  - the e2e test presses keys inside the VM through QMP: a button test scenario, the menu in diagnostics (Copy, summary, power off, no erase for an untested model), and the erase armed from the menu (a tap and B do nothing, a hold starts stage 1).
+
 ## v1.1.0 - 2026-12-09
 
 No PC, no data loss, readable screen.

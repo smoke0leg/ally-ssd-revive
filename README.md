@@ -16,7 +16,7 @@
 
 Your handheld suddenly says **"S.M.A.R.T Test Warning"** at power-on and Windows is gone. The SSD is not worn out. Its firmware has **locked the drive in read-only mode**. **ally-ssd-revive** is a bootable USB stick that tells you exactly what happened. It can also try the one fix that actually worked on a real ROG Xbox Ally X: an NVMe **Sanitize Block Erase**, a cold power cycle, and a full-disk write and verify that proves the drive can be trusted again.
 
-You only need the stick and a charger: no PC with a free M.2 slot, no screwdriver, no keyboard. A phone with USB-C is enough to arm the revive, and any USB drive labelled `ALLYBACKUP` gets a full copy of your data before anything is erased.
+You only need the stick and a charger: no PC with a free M.2 slot, no screwdriver, no keyboard. After diagnostics a menu on the screen works with the Ally's own buttons, and any USB drive labelled `ALLYBACKUP` gets a full copy of your data before anything is erased.
 
 <p align="center">
   <img src="docs/assets/verdict.svg" alt="Real result: VERDICT ALIVE" width="820">
@@ -69,17 +69,27 @@ Download `ally-ssd-revive-*.img.xz` from the [latest release](https://github.com
 > [!TIP]
 > **Want your files back?** Plug a USB drive labelled **`ALLYBACKUP`** (exFAT, bigger than the SSD) into the second USB-C port before you boot. Diagnostics then copy the read-only SSD to `ALLYBACKUP\ally-ssd-backup\...\disk.vhd`, which adds 1–3 h. On Windows, double-click `disk.vhd` to open it like a drive. If BitLocker asks, enter the [recovery key](https://account.microsoft.com/devices/recoverykey). Without that drive, nothing changes.
 
-### 3. Read the result
+### 3. Read the result and pick what to do
 
-The summary stays on screen for a minute and is saved to the **`ALLYLOGS`** drive as `diag_1\00_SUMMARY.txt`. You can open it on a PC, or on a phone with the stick plugged in:
+When diagnostics finish, a menu appears. Move with the **d-pad** or the **volume buttons**, select with **A**:
+
+| Item | What it does |
+|---|---|
+| Copy the SSD to ALLYBACKUP | Copies the read-only SSD to a USB drive labelled `ALLYBACKUP` (connect it first). Shown when an SSD is read-only |
+| ERASE + REVIVE | Arms the revive and starts it right away. You must **hold A for 3 seconds** on a confirmation screen. Shown only for one read-only SSD whose model passes the model guard |
+| Show the full summary | Scrolls through `00_SUMMARY.txt` |
+| Power off | Also happens by itself after 10 minutes without a button press |
+
+The summary is also saved to the **`ALLYLOGS`** drive as `diag_1\00_SUMMARY.txt`. You can open it on a PC, or on a phone with the stick plugged in:
 
 ```text
 nvme0    SAMSUNG MZVMA1T0HCLD-00BTW         sn=S7ZZNE0X123456         fw=MXE7001Q   critical_warning=8 (READ-ONLY)
 
 * SAMSUNG MZVMA1T0HCLD-00BTW (sn S7ZZNE0X123456) is in READ-ONLY mode. Its data can still be read.
   Backup: complete: disk.vhd, 1000 GB
-  To try the revive (ERASES ALL DATA on this SSD): on the ALLYLOGS partition delete
-  ally-ssd.conf and rename ally-ssd.conf.revive to ally-ssd.conf (a phone can do it), then boot twice.
+  To try the revive (ERASES ALL DATA on this SSD): choose it in the menu on the screen after
+  diagnostics, or on the ALLYLOGS partition delete ally-ssd.conf and rename ally-ssd.conf.revive
+  to ally-ssd.conf (a phone can do it), then boot twice.
 ```
 
 > [!IMPORTANT]
@@ -87,7 +97,9 @@ nvme0    SAMSUNG MZVMA1T0HCLD-00BTW         sn=S7ZZNE0X123456         fw=MXE7001
 
 ### 4. Arm and run the revive (destroys all data on that SSD)
 
-When diagnostics find a read-only SSD, they leave a ready-made **`ally-ssd.conf.revive`** next to `ally-ssd.conf`, with your serial already filled in. To arm the revive on the `ALLYLOGS` drive:
+Connect the charger. The simplest way: in the menu after diagnostics, pick **ERASE + REVIVE** and hold **A** for 3 seconds. Boot 1 below starts at once, in the same session.
+
+Without the menu (or if the buttons don't respond): diagnostics also leave a ready-made **`ally-ssd.conf.revive`** next to `ally-ssd.conf`, with your serial already filled in. To arm the revive on the `ALLYLOGS` drive:
 
 1. delete `ally-ssd.conf`;
 2. rename `ally-ssd.conf.revive` to `ally-ssd.conf`.
@@ -99,7 +111,7 @@ MODE=revive
 TARGET_SN=S7ZZNE0X123456   # the serial from YOUR diag summary
 ```
 
-Boot the stick **twice**, with the charger connected:
+Then boot the stick **twice**, with the charger connected. If you armed it from the menu, boot 1 has already run, so boot once more:
 
 | Boot | What happens | Time |
 |---|---|---|
@@ -114,7 +126,9 @@ The verdict is shown on screen and saved in `ALLYLOGS\revive_N\00_SUMMARY.txt`. 
 flowchart TD
     A([Boot the USB stick]) --> B{MODE in ally-ssd.conf}
     B -- "diag (default)" --> C["Read-only diagnostics<br/>every NVMe set to read-only first<br/>SMART, error log, self-test, full surface read"]
-    C --> D[/"diag_N/00_SUMMARY.txt"/] --> OFF([power off])
+    C --> D[/"diag_N/00_SUMMARY.txt"/] --> M{"menu on the screen<br/>(d-pad / volume, A)"}
+    M -- "Power off, or 10 min idle" --> OFF([power off])
+    M -- "ERASE + REVIVE<br/>(hold A 3 s)" --> G
     B -- "revive + TARGET_SN" --> G{"serial found exactly once<br/>and model matches?"}
     G -- no --> X["refuse: nothing written"] --> OFF
     G -- yes --> BK{"ALLYBACKUP drive<br/>connected?"}
@@ -158,7 +172,7 @@ ally-ssd-revive is built so that the destructive path is hard to reach by accide
 - **Read-only by default.** With no config, a missing config, or an unknown mode, the stick runs diagnostics, and every NVMe block device is switched to read-only (`blockdev --setro`) first.
 - **Armed by serial number.** Revive starts only when `TARGET_SN` matches **exactly one** NVMe drive. The tool never assumes `/dev/nvme0`, and it looks the target up again by serial after each driver reload. Other drives in a desktop PC are never touched.
 - **Model guard.** Revive also requires the model to contain `MODEL_MATCH`. The default is `MZVMA`, the Samsung BM9H1 family. Use `ANY` for other SSDs.
-- **Boot menu can't arm it.** The menu entries can force diagnostics or turn the toolkit off, but never start a revive. Diagnostics only *prepare* `ally-ssd.conf.revive`. Arming it takes a deliberate rename by you, on another device.
+- **Hard to arm by accident.** The boot menu entries can force diagnostics or turn the toolkit off, but never start a revive. The menu after diagnostics offers the erase only for a drive those diagnostics just found read-only and whose model passes the model guard. It acts only after you **hold A for 3 seconds** on a screen that names the drive; a tap, B, or no input does nothing. The other way is a deliberate rename of `ally-ssd.conf.revive`, on another device.
 - **Backup before erase.** If an `ALLYBACKUP` drive is connected, revive erases nothing until the whole SSD has been copied to it. If the drive is too small, read-only or FAT32, revive stops with nothing erased. The backup drive must be USB; NVMe drives are never written to.
 - **Serials stay private.** `REPORT_public.md` masks every NVMe and machine serial (`S7********56`).
 - **Refuses** if the target holds the boot stick or the log partition, or has anything mounted.
@@ -169,7 +183,10 @@ ally-ssd-revive is built so that the destructive path is hard to reach by accide
   - a real exFAT backup drive (the `disk.vhd` must match the target byte for byte and carry a valid VHD footer);
   - a too-small backup drive, which must stop the revive before the erase;
   - the generated `ally-ssd.conf.revive`, and that no serial leaks into `REPORT_public.md`;
+  - the menu, with keys pressed into the VM: no erase item for an untested model, a tap and B on the confirmation do nothing, a 3-second hold starts stage 1;
   - stage 1 → stage 2 → done.
+
+  The menu also has [unit tests](test/test_menu.py) with scripted gamepad events.
 
   See [`test/e2e.sh`](test/e2e.sh).
 
@@ -230,6 +247,14 @@ Not publicly, for the BM9H1 with firmware `MXE7001Q` (as of December 2026). Ther
 <summary><b>The screen does not change for a long time. Is it stuck?</b></summary>
 
 Long steps (full read, backup, erase, full-disk write and verify) show a progress bar with the percentage and the time left, updated every 5 s. A 1 TB QLC drive writes at about 140 MB/s once its SLC cache is full, so the full write takes about 2 h. Every step has a watchdog: a truly hung drive ends in a verdict, not an endless wait.
+</details>
+
+<details>
+<summary><b>The buttons do nothing in the menu</b></summary>
+
+The menu reads every input device directly: the built-in gamepad (d-pad, A, B), the volume buttons, and any USB keyboard (arrows, Enter, Esc). If none of them respond, it powers off by itself after 10 minutes, and you can still arm the revive by renaming `ally-ssd.conf.revive` (see step 4).
+
+To help fix it, boot the stick and pick **"button test"** in the boot menu, then press every button. It writes nothing to any SSD, ends 30 s after the last press, and saves `ALLYLOGS\inputtest_N.txt` with the codes of what you pressed. Attach that file to an [issue](https://github.com/smoke0leg/ally-ssd-revive/issues).
 </details>
 
 <details>

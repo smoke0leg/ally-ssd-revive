@@ -76,7 +76,7 @@ boot() { # boot <phase> <timeout_s>   (uses TGT_OPT, BKP and KEYS)
     local bk=() kb=() qpid rc
     [ -n "$BKP" ] && bk=(-drive "if=none,id=bkp,format=raw,file=$BKP" -device "usb-storage,bus=xhci.0,drive=bkp")
     rm -f "$T/qmp.sock" "$T/serial-$PHASE.log"
-    [ ${#KEYS[@]} -gt 0 ] && kb=(-qmp "unix:$T/qmp.sock,server=on,wait=off" -device usb-kbd,bus=xhci.0)
+    [ ${#KEYS[@]} -gt 0 ] && kb=(-qmp "unix:$T/qmp.sock,server=on,wait=off" -device "usb-kbd,bus=xhci.0")
     echo "==> [$PHASE] booting (timeout $2 s)${TGT_OPT:+ target$TGT_OPT}${BKP:+ backup=${BKP##*/}}${KEYS[*]:+ keys: ${KEYS[*]}}"
     cp "$OVMF_VARS" "$T/vars.fd"
     local t0=$SECONDS
